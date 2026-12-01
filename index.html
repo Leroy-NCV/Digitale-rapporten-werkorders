@@ -3723,6 +3723,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
         ):React.createElement("div",{id:"drijfstang-rapport",style:{padding:20,maxWidth:1050,margin:"0 auto"}},
           React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:20}},
             React.createElement("div",{style:{display:"flex",alignItems:"end",gap:12,flexWrap:"wrap",marginBottom:12}},
+              mode!=="monteur"&&React.createElement(Field,{label:"Engine type / template"},React.createElement("select",{value:template?.code||"",disabled:saving,onChange:e=>{const t=drijfstangTemplates.find(t=>t.code===e.target.value);if(t)updateWerkorderMeta({rapport_template_code:t.code,motortype:t.naam});},style:{...inputStyle,minWidth:210},"aria-label":"Motortype / drijfstangtemplate"},React.createElement(EnglishOption,{value:"",disabled:true},"Select engine type..."),...drijfstangTemplates.map(t=>React.createElement(EnglishOption,{key:t.code,value:t.code},t.naam)))),
               React.createElement(Field,{label:"Connecting rod"},React.createElement("select",{value:activeDrijfstang,onChange:e=>setActiveDrijfstang(Number(e.target.value)),style:{...inputStyle,minWidth:180}},drijfstangRapporten.map((r,i)=>React.createElement(EnglishOption,{key:r.id||i,value:i},`Rod ${r.nummer}${r.markering?` - ${r.markering}`:""}`)))),
               React.createElement(Field,{label:"Marking"},React.createElement(TextInput,{value:d.markering||"",onChange:e=>updateDrijfstang({markering:e.target.value}),style:{minWidth:160}})),
               mode!=="monteur"&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn(showDrijfstangKlantRapport?"Technical Entry":"View Final Report",()=>setShowDrijfstangKlantRapport(v=>!v)),btn("Download Final Report",downloadDrijfstangPdf,{background:palette.accent,color:"#fff",border:"none"}))
@@ -3975,6 +3976,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
 </script>
 </body>
 </html>
+
 
 
 
