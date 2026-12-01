@@ -1902,6 +1902,60 @@ function CylinderCustomerEditor(props){
 }
 
 
+Object.assign(DUTCH_UI_TEXT,{
+ "Maximum ovality (Big End)":"Maximale ovaliteit (big end)","Calculated ovality":"Berekende ovaliteit","Area":"Onderdeel","Positions":"Meetposities","Ovality (mm)":"Ovaliteit (mm)","Limit (mm)":"Limiet (mm)","Result":"Resultaat","Big End":"Big end","Small End":"Small end","INCOMPLETE":"ONVOLLEDIG","LIMIT UNKNOWN":"LIMIET ONBEKEND","NOT ASSESSED":"NIET BEOORDEELD",
+ "Ovality is the largest minus the smallest diameter within the same measurement group. All indicated positions are required.":"Ovaliteit is de grootste min de kleinste diameter binnen dezelfde meetgroep. Alle aangegeven meetposities zijn nodig."
+});
+function rodMeasurementNumber(value){
+ if(typeof value==='number')return Number.isFinite(value)?value:null;
+ if(typeof value!=='string'||!value.trim())return null;
+ const text=value.trim().replace(',','.');
+ if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text))return null;
+ const number=Number(text);return Number.isFinite(number)?number:null;
+}
+function rodOvalityLimit(template,area){
+ const explicit=template?.extra_info?.[area==='bigEnd'?'max_ovality_big_end_mm':'max_ovality_small_end_mm'];
+ if(typeof explicit==='number'&&Number.isFinite(explicit)&&explicit>=0)return explicit;
+ if(area!=='bigEnd')return null;
+ const raw=template?.max_ovality;
+ if(typeof raw==='number')return Number.isFinite(raw)&&raw>=0?raw:null;
+ if(typeof raw!=='string')return null;
+ const match=raw.trim().match(/^(\d+(?:[.,]\d+)?)\s*(?:mm)?$/i);
+ return match?Number(match[1].replace(',','.')):null;
+}
+function connectingRodOvality(report,template){
+ const rows=Array.isArray(report?.metingen?.positions)?report.metingen.positions:[];
+ function calculate(area,required){
+  const measured=required.map(position=>{
+   const matches=rows.filter(r=>String(r.position||'').trim().toUpperCase()===position);
+   return matches.length===1?rodMeasurementNumber(matches[0][area]):null;
+  });
+  const count=measured.filter(v=>v!==null).length,complete=count===required.length;
+  const limit=rodOvalityLimit(template,area);
+  const value=complete?Number((Math.max(...measured)-Math.min(...measured)).toFixed(9)):null;
+  const result=!complete?'INCOMPLETE':limit===null?(area==='bigEnd'?'LIMIT UNKNOWN':'NOT ASSESSED'):value<=limit+1e-9?'OK':'NOT OK';
+  return {area,positions:required,count,total:required.length,complete,value,limit,result};
+ }
+ return {bigEnd:calculate('bigEnd',['AA','BB','CC','DD','EE']),smallEnd:calculate('smallEnd',['FF','GG'])};
+}
+function rodOvalityMm(value){return value===null?'—':Number(value).toFixed(6).replace(/0{1,3}$/,'');}
+function ConnectingRodOvalitySummary({report,template,compact=false}){
+ const calculated=connectingRodOvality(report,template);
+ const cell={border:'1px solid #c8d4df',padding:compact?'4px 5px':'8px',fontSize:compact?8.2:13,textAlign:'center'};
+ return React.createElement('section',{'data-rod-ovality':report.nummer,style:{marginTop:compact?'2mm':14,pageBreakInside:'avoid'}},
+  React.createElement('h4',{style:{fontSize:compact?9.2:14,margin:'0 0 6px'}},'Calculated ovality'),
+  React.createElement('table',{style:{width:'100%',borderCollapse:'collapse',tableLayout:'fixed'}},
+   React.createElement('thead',null,React.createElement('tr',null,...['Area','Positions','Ovality (mm)','Limit (mm)','Result'].map(label=>React.createElement('th',{key:label,style:{...cell,background:'#eef3f8'}},label)))),
+   React.createElement('tbody',null,...['bigEnd','smallEnd'].map(area=>{const r=calculated[area];return React.createElement('tr',{key:area},
+    React.createElement('th',{scope:'row',style:cell},area==='bigEnd'?'Big End':'Small End'),
+    React.createElement('td',{style:cell},r.positions[0]+'–'+r.positions[r.positions.length-1]),
+    React.createElement('td',{style:cell},r.complete?rodOvalityMm(r.value):'— ('+r.count+'/'+r.total+')'),
+    React.createElement('td',{style:cell},rodOvalityMm(r.limit)),
+    React.createElement('td',{style:{...cell,fontWeight:700,color:r.result==='NOT OK'?'#9d3131':r.result==='OK'?'#246445':'#52697d'}},r.result));}))),
+  React.createElement('p',{style:{fontSize:compact?7.5:12,lineHeight:1.4,color:'#52697d',margin:'6px 0 0'}},'Ovality is the largest minus the smallest diameter within the same measurement group. All indicated positions are required.')
+ );
+}
+
 function ConnectingRodMeasurementDiagram({template,werkorder,compact=false}) {
   const code=String(template?.code||werkorder?.rapport_template_code||"").toLowerCase();
   const name=String(template?.naam||werkorder?.motortype||"").toLowerCase();
@@ -1920,7 +1974,7 @@ function CustomerConnectingRodReport({ werkorder, rapporten, template }) {
     ["Small End nominal",template?.small_end_nominal],
     ["Bush limit",template?.bush_limit],
     ["Center distance",template?.axle_distance],
-    ["Maximum ovality",template?.max_ovality],
+    ["Maximum ovality (Big End)",template?.max_ovality],
     ["Serrated / type",info.serrated],
     ["Marine head",info.marine_head],
     ["Shotpeen / center distance",info.shotpeen_or_center_distance],
@@ -1931,7 +1985,7 @@ function CustomerConnectingRodReport({ werkorder, rapporten, template }) {
   const sections=(rapporten||[]).map((d,di)=>React.createElement("div",{key:d.id||di,style:{pageBreakInside:"avoid",marginTop:di?"5mm":"4mm"}},
     React.createElement("div",{style:{display:"flex",justifyContent:"space-between",fontSize:9.2,fontWeight:700,marginBottom:"1.5mm"}},
       React.createElement("span",null,"Connecting rod ",d.nummer,d.markering?" · Marking: "+d.markering:""),
-      React.createElement("span",null,[d.serration_condition,d.cracks,d.straightness].includes("NOT OK")?"ATTENTION":"")
+      React.createElement("span",null,([d.serration_condition,d.cracks,d.straightness].includes("NOT OK")||connectingRodOvality(d,template).bigEnd.result==="NOT OK")?"ATTENTION":"")
     ),
     React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",tableLayout:"fixed"}},
       React.createElement("thead",null,React.createElement("tr",null,
@@ -1941,10 +1995,11 @@ function CustomerConnectingRodReport({ werkorder, rapporten, template }) {
       )),
       React.createElement("tbody",null,...((d.metingen?.positions)||[]).map((r,i)=>React.createElement("tr",{key:r.position||i},
         React.createElement("td",{style:{...head,fontWeight:700}},r.position||""),
-        React.createElement("td",{style:cell},r.bigEnd||""),
-        React.createElement("td",{style:cell},r.smallEnd||"")
+        React.createElement("td",{style:cell},r.bigEnd??""),
+        React.createElement("td",{style:cell},r.smallEnd??"")
       )))
     ),
+    React.createElement(ConnectingRodOvalitySummary,{report:d,template,compact:true}),
     React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",tableLayout:"fixed",marginTop:"2mm"}},
       React.createElement("tbody",null,
         React.createElement("tr",null,
@@ -3707,7 +3762,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
         ["Small End nominal",template?.small_end_nominal],
         ["Bush limit",template?.bush_limit],
         ["Center distance",template?.axle_distance],
-        ["Maximum ovality",template?.max_ovality],
+        ["Maximum ovality (Big End)",template?.max_ovality],
         ["Serrated / type",info.serrated],
         ["Marine head",info.marine_head],
         ["Shotpeen / center distance",info.shotpeen_or_center_distance],
@@ -3746,10 +3801,11 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
               React.createElement("thead",null,React.createElement("tr",null,React.createElement("th",{style:th},"Position"),React.createElement("th",{style:th},"Big End (mm)"),React.createElement("th",{style:th},"Small End (mm)"))),
               React.createElement("tbody",null,...(d.metingen?.positions||[]).map((r,i)=>React.createElement("tr",{key:r.position||i},
                 React.createElement("td",{style:{...cell,fontWeight:800}},r.position),
-                React.createElement("td",{style:cell},React.createElement(TextInput,{type:"number",step:"0.001",value:r.bigEnd||"",onChange:e=>updateDrijfstangMeting(i,"bigEnd",e.target.value),style:{width:"100%",boxSizing:"border-box",textAlign:"center"}})),
-                React.createElement("td",{style:cell},React.createElement(TextInput,{type:"number",step:"0.001",value:r.smallEnd||"",onChange:e=>updateDrijfstangMeting(i,"smallEnd",e.target.value),style:{width:"100%",boxSizing:"border-box",textAlign:"center"}}))
+                React.createElement("td",{style:cell},React.createElement(TextInput,{type:"number",step:"0.001",value:r.bigEnd??"",onChange:e=>updateDrijfstangMeting(i,"bigEnd",e.target.value),style:{width:"100%",boxSizing:"border-box",textAlign:"center"}})),
+                React.createElement("td",{style:cell},React.createElement(TextInput,{type:"number",step:"0.001",value:r.smallEnd??"",onChange:e=>updateDrijfstangMeting(i,"smallEnd",e.target.value),style:{width:"100%",boxSizing:"border-box",textAlign:"center"}}))
               )))
             )),
+            React.createElement(ConnectingRodOvalitySummary,{report:d,template}),
             React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10,marginTop:14}},
               React.createElement(Field,{label:"Serration condition"},React.createElement("select",{value:d.serration_condition||"",onChange:e=>updateDrijfstang({serration_condition:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},
                 React.createElement(EnglishOption,{value:""},"— Select —"),
@@ -3976,6 +4032,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(
 </script>
 </body>
 </html>
+
 
 
 
