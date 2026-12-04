@@ -2041,11 +2041,14 @@ function DrijfstangScheurTekening({variant,strepen,onStreep,compact=false}){
 }
 function DrijfstangScheurinspectie({report,onChange,compact=false}){
   const inspectie=report.metingen?.scheurinspectie||{};
-  const variant=Object.hasOwn(DRIJFSTANG_SCHEURTEKENINGEN,inspectie.variant)?inspectie.variant:"";
+  const [voorbeeldVariant,setVoorbeeldVariant]=useState(null);
+  const opgeslagenVariant=Object.hasOwn(DRIJFSTANG_SCHEURTEKENINGEN,inspectie.variant)?inspectie.variant:"";
+  const bewerkbaar=typeof onChange==="function";
+  const variant=compact||bewerkbaar?opgeslagenVariant:(voorbeeldVariant??opgeslagenVariant);
   if(!variant&&compact)return null;
   const tekeningen=inspectie.tekeningen||{};
   const strepen=Array.isArray(tekeningen[variant])?tekeningen[variant]:[];
-  const bewerkbaar=typeof onChange==="function";
+  const toonInspectiegegevens=variant===opgeslagenVariant;
   const setOpmerking=e=>{
     const opmerking=e.target.value;
     onChange(huidig=>({...huidig,opmerking}));
@@ -2059,16 +2062,21 @@ function DrijfstangScheurinspectie({report,onChange,compact=false}){
   const resultaat=report.cracks==="YES"?(compact?"Crack found":"Scheur gevonden"):report.cracks==="NO"?(compact?"No crack":"Geen scheur"):"—";
   return React.createElement("section",{style:{marginTop:compact?"4mm":16,padding:compact?"2.5mm":12,border:"1px solid #cbd2da",borderRadius:compact?0:6,pageBreakInside:"avoid",fontSize:compact?9:13}},
     React.createElement("h3",{style:{margin:"0 0 6px",fontSize:compact?11:15}},compact?"Connecting rod "+report.nummer+" — Crack inspection":"Scheurinspectie"),
-    bewerkbaar?React.createElement("label",null,"Tekening ",
+    compact?React.createElement("div",null,variant+" holes"):React.createElement("label",null,bewerkbaar?"Tekening ":"Voorbeeldtekening ",
       React.createElement("select",{value:variant,onChange:e=>{
         const keuze=e.target.value;
-        onChange(huidig=>({...huidig,variant:keuze}));
+        if(bewerkbaar)onChange(huidig=>({...huidig,variant:keuze}));
+        else setVoorbeeldVariant(keuze);
       },style:{padding:6,marginLeft:4}},
         React.createElement("option",{value:""},"Kies een variant"),
         React.createElement("option",{value:"2"},"2 gaten"),
         React.createElement("option",{value:"4"},"4 gaten")
       )
-    ):variant&&React.createElement("div",null,variant+(compact?" holes":" gaten")),
+    ),
+    !compact&&!bewerkbaar&&React.createElement("div",{style:{marginTop:6,color:"#52606a"}},
+      "Je bekijkt een voorbeeld. De monteur slaat de variant en markeringen op in een open of teruggestuurde werkorder.",
+      opgeslagenVariant&&variant!==opgeslagenVariant&&" Opgeslagen variant: "+opgeslagenVariant+" gaten."
+    ),
     variant&&React.createElement(React.Fragment,null,
       compact&&React.createElement("div",null,"ID: ",report.markering||"—"," · Finding: ",resultaat),
       bewerkbaar&&React.createElement("div",{style:{display:"flex",alignItems:"center",flexWrap:"wrap",gap:8,marginTop:7}},
@@ -2080,8 +2088,8 @@ function DrijfstangScheurinspectie({report,onChange,compact=false}){
       bewerkbaar?React.createElement("label",{style:{display:"block"}},"Opmerking of meting",
         React.createElement("textarea",{value:inspectie.opmerking||"",onChange:setOpmerking,rows:2,
           style:{display:"block",width:"100%",boxSizing:"border-box",marginTop:4,padding:7,border:"1px solid #b2bcc4",borderRadius:5}})
-      ):inspectie.opmerking&&React.createElement("div",{style:{whiteSpace:"pre-wrap"}},React.createElement("strong",null,compact?"Note / measurement: ":"Opmerking of meting: "),inspectie.opmerking),
-      inspectie.inspecteur&&React.createElement("div",{style:{marginTop:compact?4:8}},compact?"Checked by: ":"Gecontroleerd door: ",inspectie.inspecteur)
+      ):toonInspectiegegevens&&inspectie.opmerking&&React.createElement("div",{style:{whiteSpace:"pre-wrap"}},React.createElement("strong",null,compact?"Note / measurement: ":"Opmerking of meting: "),inspectie.opmerking),
+      toonInspectiegegevens&&inspectie.inspecteur&&React.createElement("div",{style:{marginTop:compact?4:8}},compact?"Checked by: ":"Gecontroleerd door: ",inspectie.inspecteur)
     )
   );
 }
