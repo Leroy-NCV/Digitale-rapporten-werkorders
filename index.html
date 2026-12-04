@@ -970,6 +970,16 @@ function assignedWorkOrderTechnicians(order){
  const names=Array.isArray(order?.assigned_monteurs)?order.assigned_monteurs.filter(n=>typeof n==="string"&&n.trim()):[];
  return names.length?names:typeof order?.monteur==="string"&&order.monteur.trim()?[order.monteur]:[];
 }
+const MONTEUR_WERKORDER_STATUSSEN=["open","teruggestuurd","ter_controle"];
+function werkordersVoorMonteur(orders,naam){
+  const key=normaliseTechnicianName(naam).toLocaleLowerCase("nl");
+  if(!key)return [];
+  return (orders||[]).filter(order=>MONTEUR_WERKORDER_STATUSSEN.includes(order.status)&&
+    assignedWorkOrderTechnicians(order).some(n=>normaliseTechnicianName(n).toLocaleLowerCase("nl")===key));
+}
+function magKlantPdfDownloaden(naam,mode){
+  return heeftVolledigeRechten(naam)&&(mode==="kantoor"||["Leroy","Daan","Brito"].includes(naam));
+}
 function workOrderTask(order){
  if(order?.status==="ter_controle")return {queue:"review",role:"Workshop supervisor",action:"Review submitted report"};
  if(order?.status==="goedgekeurd")return {queue:"approved",role:"Office",action:"Follow up approved report"};
@@ -3018,6 +3028,7 @@ function App() {
   const [reportAlerts,setReportAlerts]=useState([]);
   const [seenApprovals,setSeenApprovals]=useState({});
   const reportAlertSnapshot=useRef("");
+  const monteurLijstAanvraag=useRef(0);
   const [loginNaam, setLoginNaam] = useState("");
   const [loginCode, setLoginCode] = useState("");
   const [loginError, setLoginError] = useState("");
@@ -3217,17 +3228,23 @@ function App() {
   useEffect(()=>{
     if(!isLoggedIn||!monteurNaam)return;
     const roles=toegestaneModi(monteurNaam);
-    const statuses=["teruggestuurd"];
-    if(roles.includes("kantoor"))statuses.push("goedgekeurd");
-    if(roles.includes("controle"))statuses.push("ter_controle");
-    let cancelled=false,busy=false;
+    const volgtMonteurLijst=mode==="monteur"&&view==="overzicht";
+    const statuses=new Set(volgtMonteurLijst?MONTEUR_WERKORDER_STATUSSEN:["teruggestuurd"]);
+    if(roles.includes("kantoor"))statuses.add("goedgekeurd");
+    if(roles.includes("controle"))statuses.add("ter_controle");
+    let cancelled=false,busy=false,monteurSnapshot=null;
     const refresh=async()=>{
       if(busy)return;
       busy=true;
       try{
-        const rows=await sb(`werkorders?select=id,status,assigned_monteurs,monteur,opmerking_controle&status=in.(${statuses.join(",")})`);
+        const rows=await sb(`werkorders?select=id,status,assigned_monteurs,monteur,opmerking_controle&status=in.(${[...statuses].join(",")})`);
         if(cancelled)return;
-        const alerts=(rows||[]).filter(order=>order.status!=="teruggestuurd"||assignedWorkOrderTechnicians(order).includes(monteurNaam));
+        const eigenWerkorders=werkordersVoorMonteur(rows,monteurNaam);
+        const eigenRetouren=new Set(eigenWerkorders.filter(order=>order.status==="teruggestuurd").map(order=>order.id));
+        const alerts=(rows||[]).filter(order=>
+          (order.status==="goedgekeurd"&&roles.includes("kantoor"))||
+          (order.status==="ter_controle"&&roles.includes("controle"))||
+          eigenRetouren.has(order.id));
         const snapshot=JSON.stringify(alerts.map(order=>[order.id,order.status,approvalMarker(order)]).sort());
         const previous=reportAlertSnapshot.current;
         reportAlertSnapshot.current=snapshot;
@@ -3239,8 +3256,11 @@ function App() {
           lsSet("wo_seen_approvals:"+monteurNaam,JSON.stringify(retained));
           setSeenApprovals(retained);
         }
-        if(previous&&previous!==snapshot&&["overzicht","analyse"].includes(view)){
-          if(mode==="monteur")loadMonteurLijst();else loadOverzicht();
+        if(volgtMonteurLijst){
+          const current=JSON.stringify(eigenWerkorders.map(order=>[order.id,order.status,order.opmerking_controle||""]).sort());
+          if(current!==monteurSnapshot&&await loadMonteurLijst({silent:true,isCurrent:()=>!cancelled}))monteurSnapshot=current;
+        }else if(previous&&previous!==snapshot&&["overzicht","analyse"].includes(view)){
+          loadOverzicht();
         }
       }catch{
         // Keep the last known counters during a temporary connection failure.
@@ -3301,7 +3321,20 @@ function App() {
     return [];
   }
   function loadOverzicht(){ setLoadError(""); sb("werkopdrachten?select=*,werkorders(*)&order=created_at.desc").then(setWerkopdrachten).catch(e=>setLoadError(e.message)); }
-  function loadMonteurLijst(){ setLoadError(""); if(!monteurNaam){setMonteurWerkorders([]);return;} sb("werkorders?select=*,werkopdrachten(*)&status=in.(open,teruggestuurd,ter_controle)&order=created_at.desc").then(rows=>setMonteurWerkorders((rows||[]).filter(w=>{const a=Array.isArray(w.assigned_monteurs)?w.assigned_monteurs:[];return a.includes(monteurNaam)||(a.length===0&&w.monteur===monteurNaam);}))).catch(e=>setLoadError(e.message)); }
+  async function loadMonteurLijst({silent=false,isCurrent=()=>true}={}){
+    const aanvraag=++monteurLijstAanvraag.current;
+    if(!silent)setLoadError("");
+    if(!monteurNaam){setMonteurWerkorders([]);return false;}
+    try{
+      const rows=await sb(`werkorders?select=*,werkopdrachten(*)&status=in.(${MONTEUR_WERKORDER_STATUSSEN.join(",")})&order=created_at.desc`);
+      if(aanvraag!==monteurLijstAanvraag.current||!isCurrent())return false;
+      setMonteurWerkorders(werkordersVoorMonteur(rows,monteurNaam));
+      return true;
+    }catch(e){
+      if(!silent&&aanvraag===monteurLijstAanvraag.current&&isCurrent())setLoadError(e.message);
+      return false;
+    }
+  }
 
   async function createWerkopdracht(){
     setLoadError("");
@@ -3464,7 +3497,7 @@ function App() {
     updateZuiger({metingen:{...z.metingen,angles}});
   }
   async function downloadZuigerPdf(){
-    if(!canAccessCustomerReports)return;
+    if(!canDownloadCustomerReports)return;
     const el=document.getElementById("zuiger-klantrapport");
     if(!el || !window.html2pdf){ setLoadError("Could not load the PDF module. Please reload the page."); return; }
     const order=(activeWerkorder?.werkopdracht?.order_nummer||"work_order").replace(/[^a-zA-Z0-9_-]/g,"_");
@@ -3474,7 +3507,7 @@ function App() {
 
 
   async function downloadDrijfstangPdf(){
-    if(!canAccessCustomerReports)return;
+    if(!canDownloadCustomerReports)return;
     const el=document.getElementById("drijfstang-klantrapport");
     if(!el||!window.html2pdf){setLoadError("Could not load the PDF module. Please reload the page.");return;}
     const order=(activeWerkorder?.werkopdracht?.order_nummer||"work_order").replace(/[^a-zA-Z0-9_-]/g,"_");
@@ -3487,7 +3520,7 @@ function App() {
   }
 
   async function downloadElementPdf(id,suffix,orientation="portrait"){
-    if(!canAccessCustomerReports)return;
+    if(!canDownloadCustomerReports)return;
     const el=document.getElementById(id);
     if(!el||!window.html2pdf){setLoadError("Could not load the PDF module. Please reload the page.");return;}
     const order=(activeWerkorder?.werkopdracht?.order_nummer||"work_order").replace(/[^a-zA-Z0-9_-]/g,"_");
@@ -3507,7 +3540,7 @@ function App() {
   }
 
   async function downloadGenericPdf(){
-    if(!canAccessCustomerReports)return;
+    if(!canDownloadCustomerReports)return;
     const el=document.getElementById("generic-klantrapport");
     if(!el || !window.html2pdf){ setLoadError("Could not load the PDF module. Please reload the page."); return; }
     const order=(activeWerkorder?.werkopdracht?.order_nummer||"work_order").replace(/[^a-zA-Z0-9_-]/g,"_");
@@ -3587,7 +3620,7 @@ function App() {
   function updateKopCustomerSection(key,value){ const phase=kopKlantData.activePhase||"before"; const p=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]); updateKopCustomer({...kopKlantData,[phase]:{...p,sections:{...p.sections,[key]:value}}}); }
   function updateKopCustomerAction(key,value){ const phase=kopKlantData.activePhase||"before"; const p=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]); updateKopCustomer({...kopKlantData,[phase]:{...p,actions:{...p.actions,[key]:value}}}); }
   function regenerateKopCustomerText(){ const phase=kopKlantData.activePhase||"before"; const p=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]); updateKopCustomer({...kopKlantData,[phase]:{...p,sections:suggestedKopTexts(koppen,p.matrix,phase)}}); }
-  async function downloadKopPdf(selectedPhase){ if(!canManageCylinderReports)return; const phase=(typeof selectedPhase==="string"?selectedPhase:kopKlantData.activePhase)==="after"?"after":"before"; const el=document.getElementById("cilinderkop-pdf-"+phase); if(!el||!window.html2pdf){setLoadError("Could not load the PDF module. Please reload the page.");return;} try{await flushPendingReportSaves();await waitForCylinderReportImages(el);const order=(activeWerkorder?.werkopdracht?.order_nummer||"work_order").replace(/[^a-zA-Z0-9_-]/g,"_"); const pdf=await createCylinderReportPdf(el,{margin:[4,4,4,4],filename:`${order}_cylinder_head_${phase.toUpperCase()}.pdf`,image:{type:"jpeg",quality:.98},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}});pdf.save(`${order}_cylinder_head_${phase.toUpperCase()}.pdf`);}catch(e){setLoadError(e.message);} }
+  async function downloadKopPdf(selectedPhase){ if(!canDownloadCustomerReports)return; const phase=(typeof selectedPhase==="string"?selectedPhase:kopKlantData.activePhase)==="after"?"after":"before"; const el=document.getElementById("cilinderkop-pdf-"+phase); if(!el||!window.html2pdf){setLoadError("Could not load the PDF module. Please reload the page.");return;} try{await flushPendingReportSaves();await waitForCylinderReportImages(el);const order=(activeWerkorder?.werkopdracht?.order_nummer||"work_order").replace(/[^a-zA-Z0-9_-]/g,"_"); const pdf=await createCylinderReportPdf(el,{margin:[4,4,4,4],filename:`${order}_cylinder_head_${phase.toUpperCase()}.pdf`,image:{type:"jpeg",quality:.98},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}});pdf.save(`${order}_cylinder_head_${phase.toUpperCase()}.pdf`);}catch(e){setLoadError(e.message);} }
 
   function controleWaarschuwingen(){
     if(!activeWerkorder) return [];
@@ -3703,6 +3736,7 @@ function App() {
   }
   const beschikbareModi=toegestaneModi(monteurNaam);
   const canAccessCustomerReports=mode==="kantoor"&&beschikbareModi.includes("kantoor");
+  const canDownloadCustomerReports=magKlantPdfDownloaden(monteurNaam,mode);
   const canManageCylinderReports=canAccessCustomerReports&&magCilinderkopRapportenBeheren(monteurNaam,mode);
   const nicoRoleLabel={kantoor:"Kantoor",controle:"Werkplaatschef",monteur:"Monteur"};
   const roleAlerts={kantoor:0,controle:0,monteur:0};
@@ -3942,7 +3976,7 @@ function App() {
   React.createElement("datalist",{id:"draft-engine-type-list"},...(worDraft.klustype==="cilinderkop_overhaul_niet_yanmar"?Object.keys(CYLINDER_HEAD_SOURCE_REFERENCE):availableMotorsForReport(engineTypeOptions,worDraft.klustype)).map(x=>React.createElement(EnglishOption,{key:x,value:x}))))
 )),React.createElement("p",{style:{fontSize:13,margin:0}},"After creation, this work order goes to the workshop supervisor to assign a technician."),React.createElement(Field,{label:"Work description"},React.createElement("textarea",{rows:4,value:worDraft.werkbeschrijving,onChange:e=>setWorDraft({...worDraft,werkbeschrijving:e.target.value}),style:{...inputStyle,resize:"vertical"}})),isCilinderkopKlustype(worDraft.klustype)&&React.createElement(Field,{label:"Number of cylinder heads"},React.createElement(TextInput,{type:"number",min:1,value:worDraft.aantal,onChange:e=>setWorDraft({...worDraft,aantal:e.target.value})})),isZuigerKlustype(worDraft.klustype)&&React.createElement(Field,{label:"Number of pistons"},React.createElement(TextInput,{type:"number",min:1,max:24,value:worDraft.aantal,onChange:e=>setWorDraft({...worDraft,aantal:e.target.value})})),String(worDraft.klustype).startsWith("brandstof_pomp")&&React.createElement(Field,{label:"Number of fuel pumps"},React.createElement(TextInput,{type:"number",min:1,max:100,value:worDraft.aantal,onChange:e=>setWorDraft({...worDraft,aantal:e.target.value})})),isDrijfstangKlustype(worDraft.klustype)&&React.createElement(Field,{label:"Number of connecting rods"},React.createElement(TextInput,{type:"number",min:1,max:24,value:worDraft.aantal,onChange:e=>setWorDraft({...worDraft,aantal:e.target.value})})),btn("+ Add Work Order",addWerkorder,{background:palette.accent,color:"#fff",border:"none"})),React.createElement("div",{style:{marginTop:14}},btn("Done — Back to Overview",()=>{setView("overzicht");setHuidigeWerkopdracht(null)}))));
 
-  if(mode==="monteur"&&view==="overzicht") return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:900,margin:"0 auto"}},React.createElement("h1",{style:{fontSize:20}},"My Work Orders"),!monteurNaam&&React.createElement("div",{style:{background:"#fff6ef",border:"1px solid #c25a2c",borderRadius:6,padding:10,marginBottom:12,fontSize:13}},"Please select your name at the top right first."),ErrorBanner,React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:10}},monteurWerkorders.map(wor=>React.createElement("button",{key:wor.id,onClick:()=>openWerkorder(wor,wor.werkopdrachten),style:{textAlign:"left",padding:14,borderRadius:8,border:`1px solid ${palette.line}`,background:"#fff",cursor:"pointer"}},React.createElement("b",null,wor.werkopdrachten?.order_nummer," — ",wor.werkopdrachten?.schip_klant),React.createElement("div",{style:{fontSize:13,color:"#666",margin:"4px 0"}},getKlustypeNaam(wor.klustype)," · ",wor.motortype==="-"?"":wor.motortype),React.createElement(StatusBadge,{status:wor.status}))))));
+  if(mode==="monteur"&&view==="overzicht") return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:900,margin:"0 auto"}},React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}},React.createElement("h1",{style:{fontSize:20}},"My Work Orders"),btn("Vernieuwen",()=>loadMonteurLijst())),!monteurNaam&&React.createElement("div",{style:{background:"#fff6ef",border:"1px solid #c25a2c",borderRadius:6,padding:10,marginBottom:12,fontSize:13}},"Please select your name at the top right first."),ErrorBanner,React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:10}},monteurWerkorders.map(wor=>React.createElement("button",{key:wor.id,onClick:()=>openWerkorder(wor,wor.werkopdrachten),style:{textAlign:"left",padding:14,borderRadius:8,border:`1px solid ${palette.line}`,background:"#fff",cursor:"pointer"}},React.createElement("b",null,wor.werkopdrachten?.order_nummer," — ",wor.werkopdrachten?.schip_klant),React.createElement("div",{style:{fontSize:13,color:"#666",margin:"4px 0"}},getKlustypeNaam(wor.klustype)," · ",wor.motortype==="-"?"":wor.motortype),React.createElement(StatusBadge,{status:wor.status}))))));
 
   if(view==="werkorder"&&activeWerkorder){
     const lockedEngineType=activeWerkorder.motortype&&activeWerkorder.motortype!=="-"?activeWerkorder.motortype:"—";
@@ -4069,7 +4103,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
           React.createElement(Field,{label:"Dye check"},React.createElement("select",{value:z.metingen?.dye_check||"",onChange:e=>updateZuiger({metingen:{...z.metingen,dye_check:e.target.value}}),style:{...inputStyle,minWidth:140}},React.createElement(EnglishOption,{value:""},"—"),React.createElement(EnglishOption,{value:"OK"},"OK"),React.createElement(EnglishOption,{value:"NOT OK"},"NOT OK"))),pistonHasNVType(template)&&React.createElement(Field,{label:"Piston type"},React.createElement("select",{value:z.type_variant||"",onChange:e=>updateZuiger({type_variant:e.target.value}),style:{...inputStyle,minWidth:150}},React.createElement(EnglishOption,{value:""},"—"),React.createElement(EnglishOption,{value:"V"},"V-type"),React.createElement(EnglishOption,{value:"N"},"N-type"))),
           React.createElement(Field,{label:"Engine type / template"},React.createElement("div",null,template?.naam||lockedEngineType)),
           profiles.length>1&&React.createElement(Field,{label:"Tolerance profile"},React.createElement("select",{value:z.metingen?.tolerance_profile||profiles[0]?.code||"",onChange:e=>updateZuiger({metingen:{...z.metingen,tolerance_profile:e.target.value}}),style:{...inputStyle,minWidth:140}},profiles.map(p=>React.createElement(EnglishOption,{key:p.code,value:p.code},p.label)))),
-          canAccessCustomerReports&&React.createElement("div",{style:{display:"flex",gap:8}},btn(showZuigerKlantRapport?"Technical Entry":"View Final Report",()=>setShowZuigerKlantRapport(v=>!v)),btn("Download Final Report",downloadZuigerPdf,{background:palette.accent,color:"#fff",border:"none"}))
+          canDownloadCustomerReports&&React.createElement("div",{style:{display:"flex",gap:8}},canAccessCustomerReports&&btn(showZuigerKlantRapport?"Technical Entry":"View Final Report",()=>setShowZuigerKlantRapport(v=>!v)),btn("Download Final Report",downloadZuigerPdf,{background:palette.accent,color:"#fff",border:"none"}))
         ),
         React.createElement("h2",{style:{margin:"0 0 10px",textAlign:"center",fontSize:18}},activeWerkorder.klustype==="zuiger_na"?"SIZE PROTOCOL PISTON - AFTER":"SIZE PROTOCOL PISTON - BEFORE"),
         React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,fontSize:13,marginBottom:12}},
@@ -4091,11 +4125,11 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
         pistonGrooveAdvice(template,z).length?React.createElement("div",{style:{marginTop:12,padding:10,border:"1px solid #c33",background:"#fff0f0",color:"#911",fontWeight:700,fontSize:12}},"Outside limit: ",pistonGrooveAdvice(template,z).join(", "),". Recommend laser cladding for office review."):null,
         React.createElement("div",{style:{marginTop:16}},React.createElement(Field,{label:"REMARKS"},React.createElement("textarea",{rows:5,value:z.remarks||"",onChange:e=>updateZuiger({remarks:e.target.value}),style:{...inputStyle,resize:"vertical",width:"100%",boxSizing:"border-box"}})))
       );
-      const customer=canAccessCustomerReports&&React.createElement(CustomerPistonReport,{werkorder:activeWerkorder,rapporten:zuigerRapporten,template});
+      const customer=canDownloadCustomerReports&&React.createElement(CustomerPistonReport,{werkorder:activeWerkorder,rapporten:zuigerRapporten,template});
       return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg,color:palette.ink}},ModeSwitch,pageHeader,React.createElement("div",{style:{padding:20,maxWidth:1000,margin:"0 auto"}},canAccessCustomerReports&&showZuigerKlantRapport?React.createElement("div",null,
         React.createElement("div",{style:{position:"sticky",top:8,zIndex:20,display:"flex",justifyContent:"flex-end",marginBottom:8}},btn("× Close / Back to Entry",()=>setShowZuigerKlantRapport(false),{background:"#1f231c",color:"#fff",border:"none",fontWeight:800,padding:"10px 14px"})),
         React.createElement("div",{style:{background:"#ddd",padding:16,overflowX:"auto"}},customer)
-      ):monteurRapport),canAccessCustomerReports&&!showZuigerKlantRapport&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},customer));
+      ):monteurRapport),canDownloadCustomerReports&&!(canAccessCustomerReports&&showZuigerKlantRapport)&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},customer));
     }
 
 
@@ -4118,7 +4152,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
         ["Lubricant",info.lubricant],
         ["Hydraulic tightening",(info.hydraulic_tightening||[]).join(" · ")]
       ].filter(x=>x[1]);
-      const rodCustomer=canAccessCustomerReports&&React.createElement(CustomerConnectingRodReport,{werkorder:activeWerkorder,rapporten:drijfstangRapporten,template});
+      const rodCustomer=canDownloadCustomerReports&&React.createElement(CustomerConnectingRodReport,{werkorder:activeWerkorder,rapporten:drijfstangRapporten,template});
       return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg,color:palette.ink}},ModeSwitch,pageHeader,
         canAccessCustomerReports&&showDrijfstangKlantRapport?React.createElement("div",{style:{padding:20,maxWidth:1000,margin:"0 auto"}},
           React.createElement("div",{style:{position:"sticky",top:8,zIndex:20,display:"flex",justifyContent:"flex-end",gap:8,flexWrap:"wrap",marginBottom:8}},btn("× Close / Back to Entry",()=>setShowDrijfstangKlantRapport(false),{background:"#1f231c",color:"#fff",border:"none",fontWeight:800,padding:"10px 14px"}),btn("Download Combined Report",downloadDrijfstangPdf,{background:palette.accent,color:"#fff",border:"none"})),
@@ -4129,7 +4163,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
               React.createElement(Field,{label:"Engine type / template"},React.createElement("div",null,template?.naam||lockedEngineType)),
               React.createElement(Field,{label:"Connecting rod"},React.createElement("select",{value:activeDrijfstang,onChange:e=>setActiveDrijfstang(Number(e.target.value)),style:{...inputStyle,minWidth:180}},drijfstangRapporten.map((r,i)=>React.createElement(EnglishOption,{key:r.id||i,value:i},`Rod ${r.nummer}${r.markering?` - ${r.markering}`:""}`)))),
               React.createElement(Field,{label:"Marking"},React.createElement(TextInput,{value:d.markering||"",onChange:e=>updateDrijfstang({markering:e.target.value}),style:{minWidth:160}})),
-              canAccessCustomerReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn(showDrijfstangKlantRapport?"Technical Entry":"View Final Report",()=>setShowDrijfstangKlantRapport(v=>!v)),btn("Download Combined Report",downloadDrijfstangPdf,{background:palette.accent,color:"#fff",border:"none"}))
+              canDownloadCustomerReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},canAccessCustomerReports&&btn(showDrijfstangKlantRapport?"Technical Entry":"View Final Report",()=>setShowDrijfstangKlantRapport(v=>!v)),btn("Download Combined Report",downloadDrijfstangPdf,{background:palette.accent,color:"#fff",border:"none"}))
             ),
             React.createElement("h2",{style:{textAlign:"center",fontSize:18,margin:"8px 0 14px"}},`CONNECTING ROD MEASUREMENT REPORT - ${String(d.fase||"before").toUpperCase()}`),
             React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,fontSize:13,marginBottom:12}},
@@ -4181,7 +4215,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
               onChange:mode==="monteur"&&["open","teruggestuurd"].includes(activeWerkorder.status)?updateDrijfstangScheurinspectie:undefined})
           )
         ),
-        canAccessCustomerReports&&!showDrijfstangKlantRapport&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},rodCustomer)
+        canDownloadCustomerReports&&!(canAccessCustomerReports&&showDrijfstangKlantRapport)&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},rodCustomer)
       );
     }
 
@@ -4219,7 +4253,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
           React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:20}},
             React.createElement("div",{style:{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}},
               React.createElement("h2",{style:{margin:0,fontSize:18}},`SIZE PROTOCOL CRANKSHAFT - ${String(k.fase||"inspection").toUpperCase()}`),
-              canAccessCustomerReports&&btn("PDF",()=>downloadElementPdf("krukas-rapport",`crankshaft_${k.fase}`,"landscape"),{marginLeft:"auto",background:palette.accent,color:"#fff",border:"none"})
+              canDownloadCustomerReports&&btn("PDF",()=>downloadElementPdf("krukas-rapport",`crankshaft_${k.fase}`,"landscape"),{marginLeft:"auto",background:palette.accent,color:"#fff",border:"none"})
             ),
             React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,fontSize:13,marginTop:12}},
               React.createElement("div",null,React.createElement("b",null,"Customer / Vessel: "),activeWerkorder.werkopdracht?.schip_klant||""),
@@ -4257,12 +4291,12 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
     }
 
     if(!isCilinderkopKlustype(activeWerkorder.klustype)&&!isZuigerKlustype(activeWerkorder.klustype)){
-      const genericCustomer=canAccessCustomerReports&&React.createElement(CustomerGenericReport,{werkorder:activeWerkorder,label:getKlustypeNaam(activeWerkorder.klustype),componentRapport});
+      const genericCustomer=canDownloadCustomerReports&&React.createElement(CustomerGenericReport,{werkorder:activeWerkorder,label:getKlustypeNaam(activeWerkorder.klustype),componentRapport});
       const genericEditor=React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:20}},
         React.createElement("div",{style:{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginBottom:14}},
           React.createElement("h2",{style:{margin:0,fontSize:18}},getKlustypeNaam(activeWerkorder.klustype)),
-          canAccessCustomerReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},
-            btn(showGenericKlantRapport?"Technical Entry":"View Final Report",()=>setShowGenericKlantRapport(v=>!v)),
+          canDownloadCustomerReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},
+            canAccessCustomerReports&&btn(showGenericKlantRapport?"Technical Entry":"View Final Report",()=>setShowGenericKlantRapport(v=>!v)),
             btn("Download Final Report",downloadGenericPdf,{background:palette.accent,color:"#fff",border:"none"})
           )
         ),
@@ -4287,7 +4321,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
             React.createElement("div",{style:{background:"#ddd",padding:16,overflowX:"auto"}},genericCustomer)
           ):genericEditor
         ),
-        canAccessCustomerReports&&!showGenericKlantRapport&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},genericCustomer)
+        canDownloadCustomerReports&&!(canAccessCustomerReports&&showGenericKlantRapport)&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},genericCustomer)
       );
     }
 
@@ -4309,9 +4343,9 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
         React.createElement("div",{id:"cilinderkop-pdf-"+phase,style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},report)
       );
     }
-    const pdfExports=canManageCylinderReports&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,zIndex:-1,width:"794px"}},...["before","after"].map(phase=>React.createElement("div",{id:"cilinderkop-pdf-"+phase,key:phase},React.createElement(CustomerCylinderHeadReport,{werkorder:activeWerkorder,koppen,data:{...kopKlantData,activePhase:phase,[phase]:makeKopCustomerPhase(koppen,phase,kopKlantData[phase])}}))));
+    const pdfExports=canDownloadCustomerReports&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,zIndex:-1,width:"794px"}},...["before","after"].map(phase=>React.createElement("div",{id:"cilinderkop-pdf-"+phase,key:phase},React.createElement(CustomerCylinderHeadReport,{werkorder:activeWerkorder,koppen,data:{...kopKlantData,activePhase:phase,[phase]:makeKopCustomerPhase(koppen,phase,kopKlantData[phase])}}))));
     const kop=koppen[activeKop]; const assemblyReleased=true; if(!kop) return React.createElement("div",null,ModeSwitch,pageHeader,React.createElement("div",{style:{padding:24}},"No cylinder head report found."));
-    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,pdfExports,React.createElement("div",{style:{display:"flex"}},React.createElement("div",{style:{width:190,background:"#fff",borderRight:`1px solid ${palette.line}`,padding:14}},React.createElement("b",{style:{fontSize:12}},"CYLINDER HEADS"),koppen.map((k,i)=>React.createElement("button",{key:i,onClick:()=>{setActiveKop(i);setActivePage(1)},style:{display:"flex",justifyContent:"space-between",width:"100%",padding:"9px 10px",marginTop:6,borderRadius:5,border:i===activeKop?`1px solid ${palette.accent}`:"1px solid transparent",background:i===activeKop?"#fbeee6":"transparent",cursor:"pointer"}},React.createElement("span",null,"Head ",k.nummer),countRejected(k)>0&&React.createElement("span",{style:{background:"#d9483a",color:"#fff",borderRadius:10,padding:"1px 6px",fontSize:10}},countRejected(k))))),React.createElement("div",{style:{flex:1,padding:20,maxWidth:900}},React.createElement("div",{style:{display:"flex",gap:6,marginBottom:14,alignItems:"center",flexWrap:"wrap"}},[[1,"BEFORE – Inspection & Measurements"],[3,"AFTER – Assembly & Testing"]].map(([p,label])=>btn(label,()=>setActivePage(p),{background:(p===1?activePage!==3:activePage===3)?palette.accent:"#fff",color:(p===1?activePage!==3:activePage===3)?"#fff":palette.ink,border:`1px solid ${(p===1?activePage!==3:activePage===3)?palette.accent:palette.line}`})),canManageCylinderReports&&btn(activePage===3&&assemblyReleased?"Download Assembly Report":"Download Inspection Report",()=>downloadKopPdf(activePage===3&&assemblyReleased?"after":"before")),canManageCylinderReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Workshop Report",()=>setKopView("intern"),{background:palette.accent,color:"#fff",border:"none"}),btn("Customer Report",()=>setKopView("customer")))),false&&React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:14,marginBottom:12}},
+    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,pdfExports,React.createElement("div",{style:{display:"flex"}},React.createElement("div",{style:{width:190,background:"#fff",borderRight:`1px solid ${palette.line}`,padding:14}},React.createElement("b",{style:{fontSize:12}},"CYLINDER HEADS"),koppen.map((k,i)=>React.createElement("button",{key:i,onClick:()=>{setActiveKop(i);setActivePage(1)},style:{display:"flex",justifyContent:"space-between",width:"100%",padding:"9px 10px",marginTop:6,borderRadius:5,border:i===activeKop?`1px solid ${palette.accent}`:"1px solid transparent",background:i===activeKop?"#fbeee6":"transparent",cursor:"pointer"}},React.createElement("span",null,"Head ",k.nummer),countRejected(k)>0&&React.createElement("span",{style:{background:"#d9483a",color:"#fff",borderRadius:10,padding:"1px 6px",fontSize:10}},countRejected(k))))),React.createElement("div",{style:{flex:1,padding:20,maxWidth:900}},React.createElement("div",{style:{display:"flex",gap:6,marginBottom:14,alignItems:"center",flexWrap:"wrap"}},[[1,"BEFORE – Inspection & Measurements"],[3,"AFTER – Assembly & Testing"]].map(([p,label])=>btn(label,()=>setActivePage(p),{background:(p===1?activePage!==3:activePage===3)?palette.accent:"#fff",color:(p===1?activePage!==3:activePage===3)?"#fff":palette.ink,border:`1px solid ${(p===1?activePage!==3:activePage===3)?palette.accent:palette.line}`})),canDownloadCustomerReports&&btn(activePage===3&&assemblyReleased?"Download Assembly Report":"Download Inspection Report",()=>downloadKopPdf(activePage===3&&assemblyReleased?"after":"before")),canManageCylinderReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Workshop Report",()=>setKopView("intern"),{background:palette.accent,color:"#fff",border:"none"}),btn("Customer Report",()=>setKopView("customer")))),false&&React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:14,marginBottom:12}},
  React.createElement("strong",null,"AFTER release — customer approval and parts"),
  React.createElement("div",{style:{fontSize:12,color:"#555",margin:"6px 0 10px"}},"Both confirmations are required to release AFTER for each cylinder head."),
  ...[["customerApproved","Customer approval received"],["partsReceived","Required parts received"]].map(([key,label])=>React.createElement("label",{key,style:{display:"flex",gap:8,alignItems:"center",margin:"7px 0",fontSize:13}},
