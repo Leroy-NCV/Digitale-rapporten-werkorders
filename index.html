@@ -975,6 +975,45 @@ function workOrderTask(order){
  if(!names.length)return {queue:"assignment",role:"Workshop supervisor",action:"Assign technician"};
  return {queue:"assigned",role:names.join(", "),action:order?.status==="teruggestuurd"?"Correct and resubmit report":"Carry out assigned work"};
 }
+function analysePerMonteur(werkopdrachten,monteurs){
+  const perMonteur=new Map();
+  function getMonteur(name){
+    if(typeof name!=="string"||!name.trim())return null;
+    const label=name.trim(),key=label.toLocaleLowerCase("nl");
+    if(!perMonteur.has(key))perMonteur.set(key,{naam:label,uitgevoerd:new Set(),ingediend:new Set(),goedgekeurd:new Set(),teruggestuurd:new Set(),retouren:[]});
+    return perMonteur.get(key);
+  }
+  monteurs.forEach(getMonteur);
+  for(const opdracht of werkopdrachten){
+    for(const order of opdracht.werkorders||[]){
+      const toegewezen=assignedWorkOrderTechnicians(order);
+      const gebeurtenissen=Array.isArray(order.analyse_gebeurtenissen)?order.analyse_gebeurtenissen:[];
+      const historie=[...gebeurtenissen];
+      if(!historie.length&&["ter_controle","goedgekeurd","teruggestuurd"].includes(order.status)){
+        historie.push({soort:"ingediend",monteurs:toegewezen});
+        if(order.status==="goedgekeurd"||order.status==="teruggestuurd"){
+          historie.push({soort:order.status,monteurs:toegewezen,opmerking:order.opmerking_controle});
+        }
+      }
+      const laatsteIndiening=historie.findLast(event=>event.soort==="ingediend");
+      if(order.uitgevoerd){
+        for(const naam of laatsteIndiening?.monteurs||toegewezen)getMonteur(naam)?.uitgevoerd.add(order.id);
+      }
+      for(const event of historie){
+        if(!["ingediend","goedgekeurd","teruggestuurd"].includes(event.soort)||!Array.isArray(event.monteurs))continue;
+        const betrokkenen=new Set(event.monteurs.map(getMonteur).filter(Boolean));
+        for(const monteur of betrokkenen){
+          monteur[event.soort].add(order.id);
+          if(event.soort==="ingediend")monteur.uitgevoerd.add(order.id);
+          if(event.soort==="teruggestuurd")monteur.retouren.push({
+            orderNummer:opdracht.order_nummer,klustype:order.klustype,tijd:event.tijd,opmerking:event.opmerking
+          });
+        }
+      }
+    }
+  }
+  return [...perMonteur.values()].sort((a,b)=>a.naam.localeCompare(b.naam,"nl"));
+}
 function WorkOrderNextAction({order}){
  const task=workOrderTask(order);
  return React.createElement("div",{style:{margin:"10px 0",padding:"10px 12px",border:"1px solid #c7cabf",borderRadius:6,background:"#f4f6f1",fontSize:13}},React.createElement("strong",null,"Responsible: "),task.role," · ",React.createElement("strong",null,"Next action: "),task.action);
@@ -1948,6 +1987,104 @@ function ConnectingRodMeasurementDiagram({template,werkorder,compact=false}) {
   return React.createElement("img",{src:isEy26?"./assets/drijfstang-ey26-meetposities.svg":"./assets/drijfstang-meetposities.svg",alt:isEy26?"Yanmar EY26 original connecting rod measurement positions A to E":"Connecting rod measurement positions A to G",style:{display:"block",width:"100%",maxWidth:compact?"145mm":"650px",height:"auto",margin:"0 auto"}});
 }
 
+const DRIJFSTANG_SCHEURTEKENINGEN={"2":"data:image/png;base64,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0HySh1zz4QkAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAINrSHgB9NXH2/LSHABSO5IF8sccOACAIxQ4AIAjFDgAgCOfY5cb6ZQvTHkKCGngejzcKGsiE6iNvFBmh2JGyhudF5QljhyzQT5KHqBQ7UpPoJqCQBeqSPMSm2JGOvmTrQcPxoE8ycfZ8CQtUSR7CU+xott4z8ZDSsPbOPT2tDWigJHkoDJ+Kpal6ydb1yxb2JwR7f7gzf6HIJA/FodjRPD1lXD+DtY9PJWGhmCQPhaLY0SR1062BwdqXp5WwUDSSh6JR7GiGnrI10ReVsFBwkocCUuxIXCrZ2surSFgoAslDMSl2JKt7liV0EKQndV9OwkJskofCUuxIUN1sTWUkEhaKQ/JQZIodAEAQih1Jyc5Gc0+vbtMZ4pE8FJxiRyKylq09jUHCQiSSBxQ7miEL2VqRnZEAScvOfM/OSAjPb8Xmhi28hHhjoRcmSEK8sSTEHjsSl7VN1ayNB0hC1mZ61sZDVIodAEAQih3JyuZGajZHBTRKNud4NkdFMM6xy428JEJOTxzx9kJdpkaivL00nD12NFKXyZ/lzOoyNrEF+SV5oEqxAwAIQrEDAAhCsQMACEKxo2FydJpLhZNdIADJA7UUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIBQ7AIAgFDsAgCAUOwCAIFrK5XLaY6COGD8yk/Hf9vEmF8fq9i2VC9Mnj05zHJlnUjSBN5lE2WMHABCEYgcAEIRiBwAQRFvaA6Cv8nJCQ+3pIxNnz8/ssLuc5pLZcXYR4+wcciSPU0PyNJzkyRF77AAAglDsSFY2t/OyOSqgUbI5x7M5KoJR7GiwvBxZqJXHMQO18jiL8zhmsk+xI3FZ20jN2niAJGRtpmdtPESl2NF4+doMzddogZ7kay7na7TkiGJHM2RnUzU7IwGSlp35np2REJ5iRyK6b4xmIde6j8FGM0QieUCxIylZS1jZCkUgeSg4xQ4AIAjFjgRlZ9PZRjMUh+ShyBQ7klU3YZsZsnVfTrZCbJKHwlLsSFzdLGtOwtZ9FdkKRSB5KCbFjmZIJWFlKxSc5KGAFDuapKeETSJke3pa2QpFI3koGsWO5ukp3RoYsr08lWyFYpI8FIpiR1P1knH9DNneHy5bocgkD8XRlvYAKJxK0vUUhbW3HzQT+xLHghUoSR4KQ7EjHeuXLTxoOPb/KIlsBWpJHsJT7HIjC794mDveNOgnk+gweNNIkXPsAACCUOwAAIJQ7AAAgnCOXW44G5eSc3doOslDSfLkij12AABBKHa5YYMJ6wDNZ63DOpAvil1GOfxBX1hPaCxrFH1hPckyxQ4AIAjFDgAgCMUOACAIxS67up/E4AzWIuu+9J3mQhIkD7UkT+4odgAAQSh2OWPTuZgsd9JlDSwmyz2PFLtMs8ebnlg3SI61i55YN7JPsQMACEKxyx/7xovGEicLrIdFY4nnlGKXdfZ70521gqRZx+jOWpELil0u2ZAqDsua7LA2FodlnV+KXQ7U3Ugy64qg7lK20UxzSJ7Ckjy5ptgBAASh2OWDTecCstFM6iRPAUmevFPsckPCFopsJSMkT6FIngAUu9yTsPFYpmSftTQeyzQGxS5PetpsMhsj6Wlp2mgmLZKnCCRPGIpdzkjY2GQr2SR5YpM8kSh2+SNho5KtZJnkiUryBKPYhSJh88uyI7+svfll2cWj2OVSLxtSZmke9bLUbDSTHZInGMkTUku5XE57DBym3pPUtMwFC7E5VrdvqVyYPnl0muMIwUobgIUYmD12Odb73LMBnX2ylTySPHkneWKzxy4CszR3LLIms8cuCVbj3LHIikCxC6IvW8kmbeosprQodgmxSueCxVQoil0cfTwCYvamwtJJl2KXHOt2llk6BaTYRXOoJ7iYzwmxIDJFsUuaFT4jLAgUu4CcvJw7sjVpil0TSJ7ckTwhKXZhCdlcEKzNodg1jeTJBckTmGIXnJDNLMHaTIpdk0mezJI84Sl2RSFnM0KqpkKxS4vkyQjJUxyKXeHI2VRI1XQpdqmTPKmQPAWk2BWaqE2USM0OxS5TJE+iJE/BKXZAfIodUBB+KxYAIAjFDgAgCMUOACAIxQ4AIAjFDgAgCMUOACAIxQ4AIAjFDgAgCMUOACAIxQ4AIAjFDgAgCMUOACAIxQ4AIAjFDgAgCMUOACAIxQ4AIAjFDgAgCMUOACAIxQ4AIAjFDgAgCMUOACAIxQ4AIAjFDgAgCMUOACAIxQ4AIAjFDgAgCMUOACCIlnK5nPYYAABoAHvsAACCUOwAAIJQ7AAAglDsAACCUOwAAIJQ7AAAglDsAACCUOwAAIL4/2CvmhAkK3ZBAAAAAElFTkSuQmCC","4":"data:image/png;base64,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"};
+function DrijfstangScheurTekening({variant,strepen,onStreep,compact=false}){
+  const [concept,setConcept]=useState(null);
+  const huidigeStreep=useRef(null);
+  const bewerkbaar=typeof onStreep==="function";
+  function punt(e){
+    const bounds=e.currentTarget.getBoundingClientRect();
+    const x=(e.clientX-bounds.left)/bounds.width*840;
+    const y=(e.clientY-bounds.top)/bounds.height*455;
+    return [Math.round(Math.min(840,Math.max(0,x))),Math.round(Math.min(455,Math.max(0,y)))];
+  }
+  function begin(e){
+    if(huidigeStreep.current||e.button!==0)return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const punten=[punt(e)];
+    huidigeStreep.current={id:e.pointerId,punten};
+    setConcept(punten);
+  }
+  function vervolg(e){
+    const streep=huidigeStreep.current;
+    if(streep?.id!==e.pointerId)return;
+    const volgende=punt(e),vorige=streep.punten.at(-1);
+    if(volgende[0]===vorige[0]&&volgende[1]===vorige[1])return;
+    streep.punten.push(volgende);
+    setConcept([...streep.punten]);
+  }
+  function einde(e,opslaan){
+    const streep=huidigeStreep.current;
+    if(streep?.id!==e.pointerId)return;
+    huidigeStreep.current=null;
+    setConcept(null);
+    if(opslaan){
+      const laatste=punt(e),vorige=streep.punten.at(-1);
+      const punten=laatste[0]===vorige[0]&&laatste[1]===vorige[1]?streep.punten:[...streep.punten,laatste];
+      onStreep(punten);
+    }
+  }
+  const tekeningen=concept?[...strepen,concept]:strepen;
+  return React.createElement("div",{style:{position:"relative",width:"100%",maxWidth:compact?390:840,margin:compact?"2mm auto":"10px auto",background:"#fff"}},
+    React.createElement("img",{src:DRIJFSTANG_SCHEURTEKENINGEN[variant],alt:compact?"Connecting rod, lower side and shaft side":"Drijfstang, onderzijde en schachtzijde",
+      width:840,height:455,draggable:false,style:{display:"block",width:"100%",height:"auto",userSelect:"none"}}),
+    React.createElement("svg",{viewBox:"0 0 840 455",width:840,height:455,
+      "aria-label":compact?"Crack markings":"Markeringen op de drijfstang",
+      style:{position:"absolute",inset:0,width:"100%",height:"100%",touchAction:bewerkbaar?"none":"auto",cursor:bewerkbaar?"crosshair":"default"},
+      onPointerDown:bewerkbaar?begin:undefined,onPointerMove:bewerkbaar?vervolg:undefined,
+      onPointerUp:bewerkbaar?e=>einde(e,true):undefined,onPointerCancel:bewerkbaar?e=>einde(e,false):undefined,
+      onLostPointerCapture:bewerkbaar?e=>einde(e,false):undefined
+    },tekeningen.map((spoor,i)=>spoor.length===1?React.createElement("circle",{key:i,cx:spoor[0][0],cy:spoor[0][1],r:3,fill:"#c32026"}):
+      React.createElement("polyline",{key:i,points:spoor.map(x=>x.join(",")).join(" "),fill:"none",stroke:"#c32026",strokeWidth:5,strokeLinecap:"round",strokeLinejoin:"round"})
+    ))
+  );
+}
+function DrijfstangScheurinspectie({report,onChange,compact=false}){
+  const inspectie=report.metingen?.scheurinspectie||{};
+  const variant=Object.hasOwn(DRIJFSTANG_SCHEURTEKENINGEN,inspectie.variant)?inspectie.variant:"";
+  if(!variant&&compact)return null;
+  const tekeningen=inspectie.tekeningen||{};
+  const strepen=Array.isArray(tekeningen[variant])?tekeningen[variant]:[];
+  const bewerkbaar=typeof onChange==="function";
+  const setOpmerking=e=>{
+    const opmerking=e.target.value;
+    onChange(huidig=>({...huidig,opmerking}));
+  };
+  function wijzigStrepen(update){
+    onChange(huidig=>{
+      const alle=huidig.tekeningen||{};
+      return {...huidig,tekeningen:{...alle,[variant]:update(alle[variant]||[])}};
+    });
+  }
+  const resultaat=report.cracks==="YES"?(compact?"Crack found":"Scheur gevonden"):report.cracks==="NO"?(compact?"No crack":"Geen scheur"):"—";
+  return React.createElement("section",{style:{marginTop:compact?"4mm":16,padding:compact?"2.5mm":12,border:"1px solid #cbd2da",borderRadius:compact?0:6,pageBreakInside:"avoid",fontSize:compact?9:13}},
+    React.createElement("h3",{style:{margin:"0 0 6px",fontSize:compact?11:15}},compact?"Connecting rod "+report.nummer+" — Crack inspection":"Scheurinspectie"),
+    bewerkbaar?React.createElement("label",null,"Tekening ",
+      React.createElement("select",{value:variant,onChange:e=>{
+        const keuze=e.target.value;
+        onChange(huidig=>({...huidig,variant:keuze}));
+      },style:{padding:6,marginLeft:4}},
+        React.createElement("option",{value:""},"Kies een variant"),
+        React.createElement("option",{value:"2"},"2 gaten"),
+        React.createElement("option",{value:"4"},"4 gaten")
+      )
+    ):variant&&React.createElement("div",null,variant+(compact?" holes":" gaten")),
+    variant&&React.createElement(React.Fragment,null,
+      compact&&React.createElement("div",null,"ID: ",report.markering||"—"," · Finding: ",resultaat),
+      bewerkbaar&&React.createElement("div",{style:{display:"flex",alignItems:"center",flexWrap:"wrap",gap:8,marginTop:7}},
+        React.createElement("span",null,"Markeer de scheur op de tekening."),
+        React.createElement("button",{type:"button",disabled:!strepen.length,onClick:()=>wijzigStrepen(vorige=>vorige.slice(0,-1)),
+          style:{padding:"5px 9px",border:"1px solid #b2bcc4",borderRadius:5,background:"#fff"}},"Laatste markering wissen")
+      ),
+      React.createElement(DrijfstangScheurTekening,{key:variant,variant,strepen,compact,onStreep:bewerkbaar?punten=>wijzigStrepen(vorige=>[...vorige,punten]):undefined}),
+      bewerkbaar?React.createElement("label",{style:{display:"block"}},"Opmerking of meting",
+        React.createElement("textarea",{value:inspectie.opmerking||"",onChange:setOpmerking,rows:2,
+          style:{display:"block",width:"100%",boxSizing:"border-box",marginTop:4,padding:7,border:"1px solid #b2bcc4",borderRadius:5}})
+      ):inspectie.opmerking&&React.createElement("div",{style:{whiteSpace:"pre-wrap"}},React.createElement("strong",null,compact?"Note / measurement: ":"Opmerking of meting: "),inspectie.opmerking),
+      inspectie.inspecteur&&React.createElement("div",{style:{marginTop:compact?4:8}},compact?"Checked by: ":"Gecontroleerd door: ",inspectie.inspecteur)
+    )
+  );
+}
 function CustomerConnectingRodReport({ werkorder, rapporten, template }) {
   const cell={border:"1px solid #c8cbc3",padding:"4px 5px",fontSize:8.2,textAlign:"center"};
   const head={...cell,fontWeight:700,background:"#eef1f3"};
@@ -2038,6 +2175,7 @@ function CustomerConnectingRodReport({ werkorder, rapporten, template }) {
         React.createElement(ConnectingRodMeasurementDiagram,{template,werkorder,compact:true})
       ):null,
       ...sections,
+      ...(rapporten||[]).map(d=>React.createElement(DrijfstangScheurinspectie,{key:"scheur-"+d.nummer,report:d,compact:true})),
       React.createElement("div",{style:{borderTop:"2px solid #1664a8",paddingTop:"2mm",marginTop:"6mm",display:"flex",justifyContent:"space-between",fontSize:7.5,color:"#304564"}},
         React.createElement("span",null,"Nicoverken Engine Repair | Connecting Rod Measurement Report"),
         React.createElement("span",null,"Date: ",werkorder.werkopdracht?.datum||""," | Order no.: ",werkorder.werkopdracht?.order_nummer||"")
@@ -3052,7 +3190,11 @@ function App() {
   useEffect(()=>lsSet("wo_logged_in", isLoggedIn?"1":"0"),[isLoggedIn]);
   useEffect(()=>{ loadTechnicians(); loadKlustypen(); loadZuigerTemplates(); loadDrijfstangTemplates(); loadKrukasTemplates(); loadPartsTemplates(); },[]);
   useEffect(()=>{ if(isLoggedIn && monteurNaam && !toegestaneModi(monteurNaam).includes(mode)){ setMode(toegestaneModi(monteurNaam)[0]||"monteur"); } },[isLoggedIn,monteurNaam,mode]);
-  useEffect(()=>{ if(view!=="overzicht") return; mode==="monteur"?loadMonteurLijst():loadOverzicht(); },[view,mode,monteurNaam]);
+  useEffect(()=>{
+    if(view==="analyse"&&mode==="kantoor"){loadOverzicht();return;}
+    if(view!=="overzicht")return;
+    if(mode==="monteur")loadMonteurLijst();else loadOverzicht();
+  },[view,mode,monteurNaam]);
   useEffect(()=>{
     reportAlertSnapshot.current="";
     setReportAlerts([]);
@@ -3083,7 +3225,7 @@ function App() {
           lsSet("wo_seen_approvals:"+monteurNaam,JSON.stringify(retained));
           setSeenApprovals(retained);
         }
-        if(previous&&previous!==snapshot&&view==="overzicht"){
+        if(previous&&previous!==snapshot&&["overzicht","analyse"].includes(view)){
           if(mode==="monteur")loadMonteurLijst();else loadOverzicht();
         }
       }catch{
@@ -3290,7 +3432,10 @@ function App() {
     setZuigerRapporten(prev=>{const next=prev.map((z,i)=>i===activeZuiger?{...z,...patch}:z); const z=next[activeZuiger]; if(z) debounce(()=>sb(`zuiger_rapporten?id=eq.${z.id}`,{method:"PATCH",body:JSON.stringify({markering:z.markering||"",type_variant:z.type_variant,metingen:z.metingen,remarks:z.remarks}),prefer:"return=minimal"})); return next;});
   }
   function updateDrijfstang(patch){
-    setDrijfstangRapporten(prev=>{const next=prev.map((d,i)=>i===activeDrijfstang?{...d,...patch}:d);const d=next[activeDrijfstang];if(d)debounce(()=>sb(`drijfstang_rapporten?id=eq.${d.id}`,{method:"PATCH",body:JSON.stringify({markering:d.markering||"",metingen:d.metingen,fase:d.fase,serration_condition:d.serration_condition||"",cracks:d.cracks||"",new_bolts:d.new_bolts||"",straightness:d.straightness||"",remarks:d.remarks||""}),prefer:"return=minimal"}));return next;});
+    setDrijfstangRapporten(prev=>{const next=prev.map((d,i)=>i===activeDrijfstang?{...d,...(typeof patch==="function"?patch(d):patch)}:d);const d=next[activeDrijfstang];if(d)debounce(()=>sb(`drijfstang_rapporten?id=eq.${d.id}`,{method:"PATCH",body:JSON.stringify({markering:d.markering||"",metingen:d.metingen,fase:d.fase,serration_condition:d.serration_condition||"",cracks:d.cracks||"",new_bolts:d.new_bolts||"",straightness:d.straightness||"",remarks:d.remarks||""}),prefer:"return=minimal"}),"drijfstang:"+d.id);return next;});
+  }
+  function updateDrijfstangScheurinspectie(update){
+    updateDrijfstang(d=>({metingen:{...d.metingen,scheurinspectie:{...update(d.metingen?.scheurinspectie||{}),inspecteur:monteurNaam}}}));
   }
   function updateDrijfstangMeting(index,key,value){const d=drijfstangRapporten[activeDrijfstang];if(!d)return;const positions=(d.metingen?.positions||[]).map((r,i)=>i===index?{...r,[key]:value}:r);updateDrijfstang({metingen:{...(d.metingen||{}),positions}});}
   function updateKrukas(patch){setKrukasRapport(prev=>{const next={...(prev||makeKrukasRapport()),...patch};if(next.id)debounce(()=>sb(`krukas_rapporten?id=eq.${next.id}`,{method:"PATCH",body:JSON.stringify({fase:next.fase,main_journals:next.main_journals,crankpins:next.crankpins,eccentricity:next.eccentricity,flange_flywheel:next.flange_flywheel,ndt:next.ndt,width_thrustbearing:next.width_thrustbearing||"",hardness:next.hardness||"",cracks:next.cracks||"",remarks:next.remarks||""}),prefer:"return=minimal"}));return next;});}
@@ -3320,7 +3465,11 @@ function App() {
     if(!el||!window.html2pdf){setLoadError("Could not load the PDF module. Please reload the page.");return;}
     const order=(activeWerkorder?.werkopdracht?.order_nummer||"work_order").replace(/[^a-zA-Z0-9_-]/g,"_");
     const soort=activeWerkorder?.klustype==="connecting_rod_after"?"after":"before";
-    await window.html2pdf().set({margin:[5,5,5,5],filename:order+"_connecting_rods_"+soort+".pdf",image:{type:"jpeg",quality:.98},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}}).from(el).save();
+    try{
+      await flushPendingReportSaves();
+      await waitForCylinderReportImages(el);
+      await window.html2pdf().set({margin:[5,5,5,5],filename:order+"_connecting_rods_"+soort+".pdf",image:{type:"jpeg",quality:.98},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}}).from(el).save();
+    }catch(e){setLoadError(e.message);}
   }
 
   async function downloadElementPdf(id,suffix,orientation="portrait"){
@@ -3477,7 +3626,8 @@ function App() {
     if(!["monteur","kantoor"].includes(mode)||!["open","teruggestuurd"].includes(activeWerkorder?.status))return;
     const history=Array.isArray(activeWerkorder.rapport_monteurs)?activeWerkorder.rapport_monteurs.filter(Boolean):[];
     const nextHistory=monteurNaam&&!history.includes(monteurNaam)?[...history,monteurNaam]:history;
-    const patch={status:"ter_controle",uitgevoerd:true,rapport_monteurs:nextHistory};
+    const patch={status:"ter_controle",uitgevoerd:true,rapport_monteurs:nextHistory,
+      rapport_ingediend_door:mode==="monteur"?monteurNaam:null};
     if(!activeWerkorder.monteur&&monteurNaam)patch.monteur=monteurNaam;
     await verplaatsRapport(patch);
   }
@@ -3560,7 +3710,7 @@ function App() {
       React.createElement("p",{className:"nv-nav-caption"},"WERKOMGEVING"),
       React.createElement("nav",{className:"nv-nav","aria-label":"Hoofdnavigatie"},
         ...beschikbareModi.map(m=>React.createElement("button",{key:m,type:"button",
-          "aria-current":mode===m&&!["rapporten","klustypen"].includes(view)?"page":undefined,
+          "aria-current":mode===m&&!["rapporten","klustypen","analyse"].includes(view)?"page":undefined,
           "aria-description":roleAlerts[m]?`${roleAlerts[m]} ${alertDescriptions[m]}`:undefined,
           onClick:()=>nicoNav(m,"overzicht")
         },React.createElement(NicoIcon,{name:m==="kantoor"?"office":m==="controle"?"supervisor":"tools"}),nicoRoleLabel[m],
@@ -3568,7 +3718,10 @@ function App() {
             display:"inline-flex",alignItems:"center",justifyContent:"center",borderRadius:999,background:"#b42318",
             color:"#fff",fontSize:11,fontWeight:800}},roleAlerts[m]))),
         canAccessCustomerReports&&React.createElement("button",{type:"button","aria-current":view==="rapporten"?"page":undefined,onClick:()=>nicoNav(mode,"rapporten")},React.createElement(NicoIcon,{name:"report"}),"Reports"),
-        mode==="kantoor"?React.createElement("button",{type:"button","aria-current":view==="klustypen"?"page":undefined,onClick:()=>nicoNav("kantoor","klustypen")},React.createElement(NicoIcon,{name:"settings"}),"Manage Job Types"):null
+        mode==="kantoor"?React.createElement("button",{type:"button","aria-current":view==="klustypen"?"page":undefined,onClick:()=>nicoNav("kantoor","klustypen")},React.createElement(NicoIcon,{name:"settings"}),"Manage Job Types"):null,
+        canAccessCustomerReports&&React.createElement("button",{type:"button","aria-current":view==="analyse"?"page":undefined,
+          onClick:()=>nicoNav("kantoor","analyse"),style:{paddingLeft:24}
+        },React.createElement(NicoIcon,{name:"report"}),"Analyse")
       ),
       React.createElement("div",{className:"nv-sidebar-bottom"},React.createElement("p",null,"ENGINE REPAIR DIVISION",React.createElement("br"),"We keep your operations running."))
     ),
@@ -3576,7 +3729,7 @@ function App() {
       React.createElement("div",{className:"nv-breadcrumb"},
         React.createElement("button",{type:"button",className:"nv-menu-toggle nv-outline","aria-label":"Menu openen of sluiten","aria-controls":"nv-sidebar","aria-expanded":nicoMenuOpen,onClick:()=>setNicoMenuOpen(v=>!v)},React.createElement(NicoIcon,{name:"menu"})),
         React.createElement("span",null,"Werkplaats"),React.createElement("span",{"aria-hidden":true},"/"),
-        React.createElement("b",null,view==="rapporten"?"Rapporten":view==="klustypen"?"Werkopdrachten beheren":nicoRoleLabel[mode])
+        React.createElement("b",null,view==="rapporten"?"Rapporten":view==="klustypen"?"Werkopdrachten beheren":view==="analyse"?"Analyse":nicoRoleLabel[mode])
       ),
       React.createElement("div",{className:"nv-account"},React.createElement("span",{className:"nv-avatar","aria-hidden":true},monteurNaam.slice(0,1)),React.createElement("span",{className:"nv-account-name"},monteurNaam),React.createElement("button",{type:"button",className:"nv-outline",onClick:logout},"Sign out"))
     )
@@ -3709,7 +3862,54 @@ function App() {
     return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg,color:palette.ink}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:1100,margin:"0 auto"}},React.createElement("h1",{style:{fontSize:21,margin:"0 0 18px"}},"Assign technician & review reports"),ErrorBanner,section("Awaiting review",teControleren,"There are currently no reports awaiting review.",palette.accent),section("Awaiting assignment — Assign technician",awaitingAssignment,"There are currently no work orders awaiting technician assignment.","#5b5f52"),section("Assigned work",assignedWork,"There are currently no assigned work orders in progress.","#697e93")));
   }
 
-  if(mode==="kantoor"&&view==="klustypen") return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,React.createElement("div",{style:{padding:24,maxWidth:750,margin:"0 auto"}},React.createElement("div",{style:{display:"flex",alignItems:"center",marginBottom:16}},React.createElement("h1",{style:{fontSize:20,margin:0}},"Manage Job Types"),React.createElement("div",{style:{marginLeft:"auto"}},btn("← Back",()=>setView("overzicht")))),ErrorBanner,React.createElement("div",{style:{background:"#fff",padding:16,border:`1px solid ${palette.line}`,borderRadius:8,marginBottom:15}},React.createElement("h3",null,"New job type"),React.createElement(Field,{label:"Name"},React.createElement(TextInput,{value:nieuwKlustype.label,onChange:e=>setNieuwKlustype({...nieuwKlustype,label:e.target.value})})),React.createElement(Field,{label:"Default work description"},React.createElement("textarea",{rows:3,value:nieuwKlustype.werkbeschrijving,onChange:e=>setNieuwKlustype({...nieuwKlustype,werkbeschrijving:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box",marginTop:8}})),React.createElement("div",{style:{marginTop:10}},btn("Add",voegKlustypeToe,{background:palette.accent,color:"#fff",border:"none"}))),KLUSTYPEN.map(k=>React.createElement("div",{key:k.value,style:{background:"#fff",padding:14,border:`1px solid ${palette.line}`,borderRadius:8,marginBottom:8}},editingKlustype&&editingKlustype.id===k.id?React.createElement(React.Fragment,null,React.createElement(TextInput,{value:editingKlustype.label,onChange:e=>setEditingKlustype({...editingKlustype,label:e.target.value}),style:{width:"100%",boxSizing:"border-box"}}),React.createElement("textarea",{rows:3,value:editingKlustype.werkbeschrijving||"",onChange:e=>setEditingKlustype({...editingKlustype,werkbeschrijving:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box",marginTop:8}}),React.createElement("div",{style:{display:"flex",gap:8,marginTop:8}},btn("Save",saveEditKlustype),btn("Cancel",()=>setEditingKlustype(null)))):React.createElement("div",{style:{display:"flex",gap:10,alignItems:"center"}},React.createElement("div",{style:{flex:1}},React.createElement("b",null,k.label),React.createElement("div",{style:{fontSize:12,color:"#666",marginTop:4}},k.werkbeschrijving||"No default work description")),k.id&&btn("Edit",()=>setEditingKlustype({...k})),k.id&&React.createElement("button",{onClick:()=>deleteKlustype(k),style:{border:"1px solid #d9483a",color:"#d9483a",background:"#fff",borderRadius:5,padding:"7px 10px",cursor:"pointer"}},"Disable"))))));
+  if(canAccessCustomerReports&&view==="analyse"){
+    const overzicht=analysePerMonteur(werkopdrachten,allTechnicians);
+    const aantal=new Intl.NumberFormat("nl-NL");
+    const percentage=new Intl.NumberFormat("nl-NL",{style:"percent",maximumFractionDigits:1});
+    const datum=new Intl.DateTimeFormat("nl-NL",{timeZone:"Europe/Amsterdam"});
+    const getal={padding:"9px 12px",textAlign:"right",fontVariantNumeric:"tabular-nums"};
+    const rowCell={padding:"9px 12px",textAlign:"left"};
+    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},
+      ModeSwitch,
+      React.createElement("div",{className:"nv-workspace",style:{padding:24,maxWidth:1120,margin:"0 auto"}},
+        React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,marginBottom:12}},
+          React.createElement("h1",{style:{fontSize:21,margin:0}},"Analyse per monteur"),
+          btn("Vernieuwen",loadOverzicht)
+        ),
+        ErrorBanner,
+        React.createElement("div",{style:{overflowX:"auto",background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8}},
+          React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:14}},
+            React.createElement("thead",{style:{background:"#edf1f4"}},
+              React.createElement("tr",null,["Monteur","Uitgevoerd","Ingediend","Goedgekeurd","Teruggestuurd","Retourpercentage","Redenen"].map((label,i)=>
+                React.createElement("th",{key:label,scope:"col",style:i===0||i===6?rowCell:getal},label))
+              )
+            ),
+            React.createElement("tbody",null,overzicht.map(rij=>React.createElement("tr",{key:rij.naam,style:{borderTop:`1px solid ${palette.line}`}},
+              React.createElement("th",{scope:"row",style:rowCell},rij.naam),
+              ...["uitgevoerd","ingediend","goedgekeurd","teruggestuurd"].map(soort=>
+                React.createElement("td",{key:soort,style:getal},aantal.format(rij[soort].size))),
+              React.createElement("td",{style:getal},rij.ingediend.size?percentage.format(rij.teruggestuurd.size/rij.ingediend.size):"—"),
+              React.createElement("td",{style:{...rowCell,minWidth:160}},rij.retouren.length?React.createElement("details",null,
+                React.createElement("summary",{style:{cursor:"pointer",fontWeight:700}},rij.retouren.length===1?"1 terugstuurmoment":`${rij.retouren.length} terugstuurmomenten`),
+                React.createElement("ul",{style:{margin:"8px 0 0",paddingLeft:18}},rij.retouren.map((retour,i)=>
+                  React.createElement("li",{key:i,style:{marginBottom:8}},
+                    React.createElement("strong",null,retour.orderNummer," · ",getKlustypeNaam(retour.klustype)),
+                    retour.tijd&&React.createElement("span",null," · ",datum.format(new Date(retour.tijd))),
+                    React.createElement("div",{style:{whiteSpace:"pre-wrap"}},retour.opmerking||"Geen terugstuurreden ingevuld.")
+                  )
+                ))
+              ):"—")
+            )))
+          )
+        ),
+        React.createElement("p",{style:{fontSize:13,color:"#52606a",marginTop:12}},
+          "Elk aantal telt unieke werkorders per monteur. Het retourpercentage is het aandeel ingediende werkorders dat naar die monteur is teruggestuurd. Voor oudere werkorders gebruikt de analyse de beschikbare status en toewijzing."
+        )
+      )
+    );
+  }
+
+  if(mode==="kantoor"&&view==="klustypen") return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,React.createElement("div",{style:{padding:24,maxWidth:750,margin:"0 auto"}},React.createElement("div",{style:{display:"flex",alignItems:"center",marginBottom:16}},React.createElement("h1",{style:{fontSize:20,margin:0}},"Manage Job Types"),React.createElement("div",{style:{marginLeft:"auto"}},btn("← Back",()=>setView("overzicht")),btn("Analyse",()=>nicoNav("kantoor","analyse"),{marginLeft:8}))),ErrorBanner,React.createElement("div",{style:{background:"#fff",padding:16,border:`1px solid ${palette.line}`,borderRadius:8,marginBottom:15}},React.createElement("h3",null,"New job type"),React.createElement(Field,{label:"Name"},React.createElement(TextInput,{value:nieuwKlustype.label,onChange:e=>setNieuwKlustype({...nieuwKlustype,label:e.target.value})})),React.createElement(Field,{label:"Default work description"},React.createElement("textarea",{rows:3,value:nieuwKlustype.werkbeschrijving,onChange:e=>setNieuwKlustype({...nieuwKlustype,werkbeschrijving:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box",marginTop:8}})),React.createElement("div",{style:{marginTop:10}},btn("Add",voegKlustypeToe,{background:palette.accent,color:"#fff",border:"none"}))),KLUSTYPEN.map(k=>React.createElement("div",{key:k.value,style:{background:"#fff",padding:14,border:`1px solid ${palette.line}`,borderRadius:8,marginBottom:8}},editingKlustype&&editingKlustype.id===k.id?React.createElement(React.Fragment,null,React.createElement(TextInput,{value:editingKlustype.label,onChange:e=>setEditingKlustype({...editingKlustype,label:e.target.value}),style:{width:"100%",boxSizing:"border-box"}}),React.createElement("textarea",{rows:3,value:editingKlustype.werkbeschrijving||"",onChange:e=>setEditingKlustype({...editingKlustype,werkbeschrijving:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box",marginTop:8}}),React.createElement("div",{style:{display:"flex",gap:8,marginTop:8}},btn("Save",saveEditKlustype),btn("Cancel",()=>setEditingKlustype(null)))):React.createElement("div",{style:{display:"flex",gap:10,alignItems:"center"}},React.createElement("div",{style:{flex:1}},React.createElement("b",null,k.label),React.createElement("div",{style:{fontSize:12,color:"#666",marginTop:4}},k.werkbeschrijving||"No default work description")),k.id&&btn("Edit",()=>setEditingKlustype({...k})),k.id&&React.createElement("button",{onClick:()=>deleteKlustype(k),style:{border:"1px solid #d9483a",color:"#d9483a",background:"#fff",borderRadius:5,padding:"7px 10px",cursor:"pointer"}},"Disable"))))));
 
   if(mode==="kantoor"&&view==="nieuwe_werkopdracht") return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,React.createElement("div",{style:{padding:24,maxWidth:500,margin:"0 auto"}},React.createElement("h1",null,"New Job Order"),ErrorBanner,React.createElement("div",{style:{background:"#fff",padding:20,border:`1px solid ${palette.line}`,borderRadius:8,display:"flex",flexDirection:"column",gap:14}},React.createElement(Field,{label:"Order number"},React.createElement(TextInput,{value:woDraft.orderNummer,onChange:e=>setWoDraft({...woDraft,orderNummer:e.target.value})})),React.createElement(Field,{label:"Vessel / customer"},React.createElement(TextInput,{value:woDraft.schipKlant,onChange:e=>setWoDraft({...woDraft,schipKlant:e.target.value})})),React.createElement(Field,{label:"Date"},React.createElement(TextInput,{type:"date",value:woDraft.datum,onChange:e=>setWoDraft({...woDraft,datum:e.target.value})})),React.createElement("div",{style:{display:"flex",gap:8}},btn("Cancel",()=>setView("overzicht")),React.createElement("button",{disabled:!woDraft.orderNummer||!woDraft.schipKlant,onClick:createWerkopdracht,style:{padding:"10px 14px",border:0,borderRadius:6,background:palette.accent,color:"#fff",fontWeight:700,cursor:"pointer"}},"Create →")))));
 
@@ -3962,10 +4162,12 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
                 React.createElement(EnglishOption,{value:"NOT OK"},"NOT OK")
               ))
             ),
-            React.createElement("div",{style:{marginTop:12}},React.createElement(Field,{label:"Remarks"},React.createElement("textarea",{rows:4,value:d.remarks||"",onChange:e=>updateDrijfstang({remarks:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box",resize:"vertical"}})))
+            React.createElement("div",{style:{marginTop:12}},React.createElement(Field,{label:"Remarks"},React.createElement("textarea",{rows:4,value:d.remarks||"",onChange:e=>updateDrijfstang({remarks:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box",resize:"vertical"}}))),
+            React.createElement(DrijfstangScheurinspectie,{key:d.id||d.nummer,report:d,
+              onChange:mode==="monteur"&&["open","teruggestuurd"].includes(activeWerkorder.status)?updateDrijfstangScheurinspectie:undefined})
           )
         ),
-        !showDrijfstangKlantRapport&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},rodCustomer)
+        canAccessCustomerReports&&!showDrijfstangKlantRapport&&React.createElement("div",{style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},rodCustomer)
       );
     }
 
