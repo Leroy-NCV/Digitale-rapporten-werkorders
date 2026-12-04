@@ -1752,7 +1752,7 @@ function CustomerCylinderHeadReport(props){
       React.createElement("tr",null,React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"O/ref"),React.createElement("td",{style:cell},(werkorder.werkopdracht&&werkorder.werkopdracht.order_nummer||"")+" ("+phase+")"),React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"Engine type"),React.createElement("td",{style:cell},werkorder.motortype==="-"?"":isYanmarEY18(werkorder.motortype)?"EY18":werkorder.motortype)),
       React.createElement("tr",null,React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"Technician"),React.createElement("td",{style:cell},werkorderMonteursTekst(werkorder)||""),React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"Subject"),React.createElement("td",{style:cell},"Cylinder head Assy, "+String(koppen.length).padStart(2,"0")+" pc."))
     )),
-    React.createElement(KopMatrixTable,{data:p,heads:koppen,phase:phase,editable:false}),
+    isNonYanmar&&React.createElement(KopMatrixTable,{data:p,heads:koppen,phase:phase,editable:false}),
     React.createElement("div",{className:"cylinder-head-measurements",style:{pageBreakBefore:"always",marginTop:"4mm"}},
       React.createElement("h2",{style:{fontSize:12}},phase==="before"?"BEFORE — Workshop Inspection & Measurements":"AFTER — Assembly, Testing & Inspection Measurements"),
       ...koppen.map((k,headIndex)=>React.createElement("div",{key:k.nummer,className:"cylinder-head-measurements-item",style:{marginBottom:"6mm",pageBreakBefore:"always",breakBefore:"page"}},
@@ -1812,6 +1812,7 @@ function CustomerCylinderHeadReport(props){
         )
       ),
       p.partsText&&React.createElement("div",{style:{pageBreakInside:"avoid",marginTop:"3mm"}},React.createElement("div",{style:{fontWeight:700,fontSize:9.2,marginBottom:"1mm"}},"Additional parts note:"),React.createElement("div",{style:{fontSize:8.8,lineHeight:1.45,whiteSpace:"pre-wrap",border:"1px solid #c8cbc3",padding:"2mm"}},p.partsText)),
+      !isNonYanmar&&React.createElement("div",{style:{marginTop:"4mm",breakInside:"avoid",pageBreakInside:"avoid"}},React.createElement(KopMatrixTable,{data:p,heads:koppen,phase:phase,editable:false})),
       React.createElement("div",{style:{borderTop:"2px solid #1664a8",paddingTop:"2mm",marginTop:"6mm",display:"flex",justifyContent:"space-between",fontSize:7.5,color:"#304564"}},React.createElement("span",null,"Nicoverken Engine Repair | Cylinderhead Report"),React.createElement("span",null,"Date: ",werkorder.werkopdracht&&werkorder.werkopdracht.datum||""," | Order no.: ",werkorder.werkopdracht&&werkorder.werkopdracht.order_nummer||""))
     )
   );
