@@ -432,7 +432,7 @@ function NonYanmarSourceReview({model,readonly=false}){
   React.createElement("div",null,"Checked against supplied workshop report on ",review.reviewedOn,". Recorded historical measurements are not used as limits."),
   review.testConditions&&React.createElement("div",null,review.testConditions),
   review.notes.length>0&&React.createElement("div",null,React.createElement("strong",null,"Source notes / confirmation required:"),React.createElement("ul",{style:{margin:"4px 0",paddingLeft:18}},...review.notes.map((note,i)=>React.createElement("li",{key:i},note)))),
-  review.missing.length>0&&React.createElement("div",null,React.createElement("strong",null,"Not specified in source: "),review.missing.join(" "))
+  !readonly&&review.missing.length>0&&React.createElement("div",null,React.createElement("strong",null,"Not specified in source: "),review.missing.join(" "))
  );
 }
 
@@ -670,7 +670,7 @@ function YanmarEY18PocketMeasurements({kop,model,phase="before",onUpdate,readonl
   heading("Exhaust valve seat pocket - E1 / E2"),
   React.createElement(EY18Diagram,{name:"pocket",readonly}),
   options.length>1&&(readonly?React.createElement("div",{style:{fontSize:10}},"Seat series: ",profile?.label||"Not selected"):React.createElement("label",null,"Valve seat series ",React.createElement("select",{value:profile?.id||"",onChange:e=>onUpdate("yanmar_pocket_series",{measured:e.target.value}),style:{padding:6,maxWidth:"100%"}},React.createElement(EnglishOption,{value:""},"Select by valve seat part number"),...options.map(p=>React.createElement(EnglishOption,{key:p.id,value:p.id},p.label+" ("+p.variants[0][3]+")"))))),
-  profile?table(["Version","Part no.","Pocket Øa limit (mm)","Pocket Øb limit (mm)"],profile.variants.map(([label,a,b,part])=>row([label,part,range(a,profile.aTolerance),range(b,profile.bTolerance)],part))):React.createElement("p",{style:{fontSize:12}},options.length?"Select the valve seat series to display the pocket limits.":"Exhaust pocket limits: Not specified."),
+  profile?table(["Version","Part no.","Pocket Øa limit (mm)","Pocket Øb limit (mm)"],profile.variants.map(([label,a,b,part])=>row([label,part,range(a,profile.aTolerance),range(b,profile.bTolerance)],part))):React.createElement("p",{style:{fontSize:12}},options.length?"Select the valve seat series to display the pocket limits.":readonly?"":"Exhaust pocket limits: Not specified."),
   table(["Position","Measured Øa (mm)","Measured Øb (mm)","Result"],["E1","E2"].map(p=>row([p,field(p+"_exhaust_a"),field(p+"_exhaust_b"),yanmarPocketResult(get(p+"_exhaust_a"),get(p+"_exhaust_b"),profile)],p))),
   React.createElement("div",{style:{fontSize:readonly?7.5:10,color:"#666"}},"Source: Yanmar Service News 08-2-G-10-013-L rev.3, 2022-06-08, table 1. Pocket dimensions a / b; lower tolerance 0.")
  );
@@ -687,8 +687,8 @@ function YanmarValveGuideMeasurements({kop,model,phase="before",onUpdate,readonl
   React.createElement("div",{style:{overflowX:"auto"}},React.createElement("table",{style:{width:"100%",borderCollapse:"collapse"}},
    React.createElement("thead",null,React.createElement("tr",{style:{background:"#e6eef3"}},...["Position","Nominal / max (mm)","T measured (mm)","M measured (mm)","B measured (mm)","Result"].map(h=>React.createElement("th",{key:h,style:td},h)))),
    React.createElement("tbody",null,...(kop.valveGuide||[]).map(row=>React.createElement("tr",{key:row.id},...[
-    React.createElement("span",null,row.id,React.createElement("small",{style:{display:"block",maxWidth:210}},cylinderToleranceReference(row)||"Manufacturing tolerance: Not specified")),
-    row.nominal===""||row.nominal==null?"Not specified; deviation +"+row.limit:Number(row.nominal).toFixed(3)+" / "+(Number(row.nominal)+Number(row.limit)).toFixed(3),field(row,"T"),field(row,"M"),field(row,"B"),yanmarGuideResult(kop,row)
+    React.createElement("span",null,row.id,React.createElement("small",{style:{display:"block",maxWidth:210}},cylinderToleranceReference(row)||(readonly?"":"Manufacturing tolerance: Not specified"))),
+    row.nominal===""||row.nominal==null?(row.limit===""||row.limit==null?"—":(readonly?"Deviation +":"Not specified; deviation +")+row.limit):Number(row.nominal).toFixed(3)+" / "+(Number(row.nominal)+Number(row.limit)).toFixed(3),field(row,"T"),field(row,"M"),field(row,"B"),yanmarGuideResult(kop,row)
    ].map((v,i)=>React.createElement("td",{key:i,style:td},v)))))
   ))
  );
@@ -1574,7 +1574,7 @@ function yanmarReportFields(kop,model){
  fields.seat_reference="STD inlet: "+num(s.nominal,2)+" mm | STD exhaust: "+num(e.nominal,2)+" mm"+(s.nominalTolerance!=null?" | Nominal tolerance: ±"+num(s.nominalTolerance)+" mm":"");
  fields.q_header="Q "+((v.directionQ||v.direction)==="max"?"max":"min")+" (mm)";
  fields.r_header="R "+((v.directionR||v.direction)==="max"?"max":"min")+" (mm)";
- const tolerance=r=>Array.isArray(r.manufacturingTolerance)?r.manufacturingTolerance.map(signed).join(" / ")+" mm":"Not specified";
+ const tolerance=r=>Array.isArray(r.manufacturingTolerance)&&r.manufacturingTolerance.length?r.manufacturingTolerance.map(signed).join(" / ")+" mm":"";
  for(const [kind,pos,label] of [["s","S1","Inlet"],["e","E1","Exhaust"]]){
   const guide=by("valveGuide",pos),stem=by("valveStem",pos);
   const diameters=[];
@@ -1587,18 +1587,19 @@ function yanmarReportFields(kop,model){
   if(guide.nominalOffset!=null)guideTolerances.push("nominal deviation: "+signed(guide.nominalOffset)+" mm");
   if(guide.nominalTolerance!=null)guideTolerances.push("tolerance: "+num(guide.nominalTolerance)+" mm");
   fields["guide_tolerance_"+kind]=guideTolerances.length?label+" "+guideTolerances.join(" | "):"";
-  fields["stem_tolerance_"+kind]=label+" stem manufacturing tolerance: "+tolerance(stem);
+  const stemTolerance=tolerance(stem);
+  fields["stem_tolerance_"+kind]=stemTolerance?label+" stem manufacturing tolerance: "+stemTolerance:"";
  }
  const range=(n,t)=>num(n)+" - "+num(n+t);
  for(let i=0;i<3;i++){
-  const variant=pocket?.variants[i];fields["pocket_variant_"+i+"_label"]=variant?variant[0]:i===0?"Not specified":"";
+  const variant=pocket?.variants[i];fields["pocket_variant_"+i+"_label"]=variant?variant[0]:"";
   fields["pocket_variant_"+i+"_a"]=variant?range(variant[1],pocket.aTolerance):"—";
   fields["pocket_variant_"+i+"_b"]=variant?range(variant[2],pocket.bTolerance):"—";
  }
  const extra=pocket?.variants[3];fields.pocket_extra=extra?extra[0]+": a "+range(extra[1],pocket.aTolerance)+" mm; b "+range(extra[2],pocket.bTolerance)+" mm":"";
- fields.pocket_series=pocket?"Seat series: "+pocket.label:yanmarPocketProfileOptions(model).length>1?"Select the valve seat series by part number in the workshop report.":"Exhaust pocket limits: Not specified.";
+ fields.pocket_series=pocket?"Seat series: "+pocket.label:yanmarPocketProfileOptions(model).length>1?"Select the valve seat series by part number in the workshop report.":"";
  fields.pocket_source=pocket?"Source: Yanmar Service News 08-2-G-10-013-L rev.3, 2022-06-08, table 1.":"";
- fields.pocket_note="Inlet pocket limits: Not specified; measured values are recorded without automatic assessment.";
+ fields.pocket_note="Inlet pocket readings are recorded without automatic assessment.";
  return fields;
 }
 function YanmarApprovedInspection({kop,model}){
@@ -1718,12 +1719,12 @@ function NonYanmarInspectionPages({kop,model,phase="before"}){
  }
  const seats=(kop.seatRing||[]).map(r=>{
   const limit=makerSeatDiameterLimit(model,r.id);const result=isRejected(r.measured,limit,"max");
-  return [r.id,val(r.measured),limit===""?"Not specified":val(limit),result===null?"NOT EVALUATED":result?"NOT OK":"OK"];
+  return [r.id,val(r.measured),val(limit),result===null?"NOT EVALUATED":result?"NOT OK":"OK"];
  });
  const valveReadings=(kop.valve||[]).filter(r=>[r.measuredQ,r.measuredR].some(v=>v!==""&&v!=null));
  add("Seat rings & valves",heading("Seat ring — sealing surface diameter"),table(["Position","Measured (mm)","Maximum (mm)","Assessment"],seats),
   layout?detailGroup(layout.findIndex(g=>/disc/i.test(g[0]))):React.createElement("p",null,"Manufacturer valve dimensions are listed on the source specification pages."),
-  valveReadings.length?React.createElement("div",null,heading("Additional recorded valve dimensions"),table(["Position","Q measured (mm)","R measured (mm)","Q / R limits"],valveReadings.map(r=>[r.id,r.measuredQ,r.measuredR,[r.limitQ,r.limitR].map(v=>v===""||v==null?"Not specified":v).join(" / ")]))):null);
+  valveReadings.length?React.createElement("div",null,heading("Additional recorded valve dimensions"),table(["Position","Q measured (mm)","R measured (mm)","Q / R limits"],valveReadings.map(r=>[r.id,r.measuredQ,r.measuredR,[r.limitQ,r.limitR].map(val).join(" / ")]))):null);
  add("Valve stems",detailGroup(layout?layout.findIndex(g=>/stem|spindle/i.test(g[0])):-1),heading("Additional recorded stem measurements"),table(["Position","Measured A (mm)","Measured B (mm)","Nominal (mm)","Deviation limit (mm)"],(kop.valveStem||[]).map(r=>[r.id,r.measuredA??r.measured,r.measuredB,r.nominal,r.limit])));
  add("Valve guides",detailGroup(layout?layout.findIndex(g=>/guide/i.test(g[0])):-1),heading("Additional recorded guide measurements"),table(["Position","Measured (mm)","Nominal (mm)","Deviation limit (mm)"],(kop.valveGuide||[]).map(r=>[r.id,r.measured,r.nominal,r.limit])));
  if(layout){
@@ -1743,11 +1744,19 @@ function NonYanmarInspectionPages({kop,model,phase="before"}){
  // Keep the original positional source keys, with bounded pages for long specifications.
  const references=cylinderHeadSourceSpecification(model)||[];let batch=[],weight=0;
  const flush=()=>{if(!batch.length)return;const rows=batch;add("Manufacturer limits & recorded readings",table(["Measurement","Manufacturer specification","Measured","Assessment"],rows));batch=[];weight=0;};
- references.forEach(([label,spec],i)=>{const reading=stored[phase+"_"+i]?.measured,row=[label,spec,val(reading),nonYanmarAssessment(reading,label,spec)||"—"];const size=row.join(" ").length;if(batch.length>=5||weight+size>1400)flush();batch.push(row);weight+=size;});flush();
+ references.forEach(([label,spec],i)=>{
+  const reading=stored[phase+"_"+i]?.measured;
+  const printedSpec=String(spec).replace(/^Not specified(?: in this upload)?\.\s*/i,"").replace(/^Not specified:.*$/i,"");
+  if(!printedSpec&&(reading==null||reading===""))return;
+  const row=[label,printedSpec,val(reading),nonYanmarAssessment(reading,label,spec)||"—"];
+  const size=row.join(" ").length;
+  if(batch.length>=5||weight+size>1400)flush();
+  batch.push(row);weight+=size;
+ });flush();
  const review=NON_YANMAR_SOURCE_REVIEWS[key];
  if(review){
-  const notes=[...review.notes.map(t=>["Source note",t]),...review.missing.map(t=>["Not specified",t])];
-  for(let i=0;i<notes.length;i+=5)add("Source notes & applicability",React.createElement("p",{style:{fontSize:9,lineHeight:1.4}},"Source: "+review.source+" · Checked: "+review.reviewedOn),review.testConditions?React.createElement("p",{style:{fontSize:9}},review.testConditions):null,table(["Type","Details"],notes.slice(i,i+5)));
+  const notes=review.notes.map(t=>["Source note",t]);
+  for(let i=0;i<Math.max(notes.length,review.testConditions?1:0);i+=5)add("Source notes & applicability",React.createElement("p",{style:{fontSize:9,lineHeight:1.4}},"Source: "+review.source+" · Checked: "+review.reviewedOn),review.testConditions?React.createElement("p",{style:{fontSize:9}},review.testConditions):null,table(["Type","Details"],notes.slice(i,i+5)));
  }
  return React.createElement("div",{className:"manufacturer-approved-inspection"},...pages.map((page,index)=>React.createElement("section",{key:index,className:"manufacturer-measurement-page",style:{pageBreakBefore:index?"always":"auto",breakBefore:index?"page":"auto",margin:0,padding:"7mm 0",minHeight:"245mm",display:"flex",flexDirection:"column",color:"#24394b",fontFamily:"Arial,sans-serif",boxSizing:"border-box"}},
   React.createElement("div",{style:{fontSize:18,fontWeight:700,color:"#233c53",marginBottom:5}},"Cylinder Head Inspection Report"),
@@ -2795,7 +2804,7 @@ function TurboCombinedReport({report,werkorder={},onChange,readonly=false}){
   note("Enter actual diameters and runout in mm. Source diameter references are shown below; no automatic acceptance is inferred. Position D applies to rotor specification T03111 only."),
   table(["Position","Source nominal / limit","Before repair (mm)","After repair (mm)","Runout (mm)","Remarks"],["1","2","3","4","5","D"].map(pos=>[pos,rh?TURBO_SHAFT_REFERENCES[pos]:"See specification",control("shaft."+pos+".before","Shaft "+pos+" before repair (mm)"),control("shaft."+pos+".after","Shaft "+pos+" after repair (mm)"),control("shaft."+pos+".runout","Shaft "+pos+" runout (mm)"),control("shaft."+pos+".remarks","Shaft "+pos+" remarks")])),
   field("shaftFindings","Work carried out & shaft findings",{multiline:true}),
-  rh?note("Source note: the shaft sheet states nominal shaft 19.00 mm and positions 3 / 4 as 19.30 (+0 / −0.005) mm. Its filled −0.007 remark is not used as an acceptance rule. Confirm the applicable shaft specification."):note("Shaft diameter and runout limits for this turbocharger type are not specified in the supplied sources. Record the applicable specifications separately."));
+  rh?note("Source note: the shaft sheet states nominal shaft 19.00 mm and positions 3 / 4 as 19.30 (+0 / −0.005) mm. Its filled −0.007 remark is not used as an acceptance rule. Confirm the applicable shaft specification."):readonly?null:note("Shaft diameter and runout limits for this turbocharger type are not specified in the supplied sources. Record the applicable specifications separately."));
  const conditions=items=>h(React.Fragment,null,...items.map(([key,label])=>h("div",{key,style:{border:"1px solid #c6d3dd",padding:readonly?8:12,marginBottom:10,pageBreakInside:"avoid"}},
   h("h4",{style:{margin:"0 0 8px",fontSize:readonly?10:13}},label),
   grid(field("inspection."+key+".before",label+" — condition before",{options:statusOptions}),field("inspection."+key+".after",label+" — condition after",{options:statusOptions})),
@@ -2923,7 +2932,7 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
  const measurements=h(React.Fragment,null,note("All measurements are in mm unless stated otherwise. Enter actual readings before and after repair. Use the convention shown in the selected source; radial and diametral clearances must not be interchanged."),
   table(["Measurement / position","Source specification","BEFORE","AFTER","Inspector assessment"],profile.rows.map(row=>[
    h("div",null,h("b",null,row.label+" ("+row.unit+")"),h("div",{style:{fontSize:readonly?8:10,marginTop:5}},row.convention||"")),
-   h("div",null,row.standard?h("div",null,row.standard):h("div",null,"Standard value not specified in supplied source."),row.limit?h("div",{style:{marginTop:6,fontWeight:700}},row.limit):h("div",{style:{marginTop:6}},"Maximum / wear limit unknown")),
+   h("div",null,row.standard?h("div",null,row.standard):!readonly&&h("div",null,"Standard value not specified in supplied source."),row.limit?h("div",{style:{marginTop:6,fontWeight:700}},row.limit):!readonly&&h("div",{style:{marginTop:6}},"Maximum / wear limit unknown")),
    input("measurements."+row.key+".before",row.label+" — BEFORE"),input("measurements."+row.key+".after",row.label+" — AFTER"),input("measurements."+row.key+".assessment",row.label+" — assessment",{options:["WITHIN APPLICABLE LIMIT","EXCEEDING APPLICABLE LIMIT","NOT ASSESSED","N.A."]})
   ])),field("measurementRemarks","Measurement findings / deviations",{multiline:true}),
   field("additionalMeasurements","Additional measurements with position, unit and applicable specification",{multiline:true}));
