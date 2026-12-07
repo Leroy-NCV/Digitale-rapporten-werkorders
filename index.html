@@ -977,6 +977,25 @@ function werkordersVoorMonteur(orders,naam){
   return (orders||[]).filter(order=>MONTEUR_WERKORDER_STATUSSEN.includes(order.status)&&
     assignedWorkOrderTechnicians(order).some(n=>normaliseTechnicianName(n).toLocaleLowerCase("nl")===key));
 }
+function liveWerkordersPerMonteur(opdrachten,monteurs){
+ const groepen=new Map();
+ function groep(naam){
+  const label=normaliseTechnicianName(naam);
+  const key=label.toLocaleLowerCase("nl");
+  if(!key)return null;
+  if(!groepen.has(key))groepen.set(key,{key,naam:label,werkorders:[]});
+  return groepen.get(key);
+ }
+ monteurs.forEach(groep);
+ for(const opdracht of opdrachten){
+  for(const order of opdracht.werkorders||[]){
+   if(!MONTEUR_WERKORDER_STATUSSEN.includes(order.status))continue;
+   const teams=new Set(assignedWorkOrderTechnicians(order).map(groep).filter(Boolean));
+   for(const team of teams)team.werkorders.push({...order,werkopdracht:opdracht});
+  }
+ }
+ return [...groepen.values()].sort((a,b)=>a.naam.localeCompare(b.naam,"nl"));
+}
 function magKlantPdfDownloaden(naam,mode){
   return heeftVolledigeRechten(naam)&&(mode==="kantoor"||["Leroy","Daan","Brito"].includes(naam));
 }
@@ -3011,6 +3030,173 @@ function CustomerGenericReport({ werkorder, label, componentRapport }) {
   );
 }
 
+async function leesMonteurVoortgang(orderId,signal){
+ const query={signal};
+ const id=encodeURIComponent(orderId);
+ const [werkorder]=await sb(`werkorders?id=eq.${id}&select=*,werkopdrachten(*)&limit=1`,query);
+ if(!werkorder)return null;
+ const order={...werkorder,werkopdracht:werkorder.werkopdrachten};
+ const code=order.klustype;
+ const filter=`werkorder_id=eq.${id}&select=*`;
+ let path;
+ if(isCilinderkopKlustype(code))path=`cilinderkop_rapporten?${filter}&order=nummer.asc`;
+ else if(isZuigerKlustype(code))path=`zuiger_rapporten?${filter}&order=nummer.asc`;
+ else if(isDrijfstangKlustype(code))path=`drijfstang_rapporten?${filter}&order=nummer.asc`;
+ else if(isKrukasKlustype(code))path=`krukas_rapporten?${filter}&limit=1`;
+ else path=`component_rapporten?${filter}&rapport_type=eq.${encodeURIComponent(code)}&order=created_at.asc&limit=1`;
+ const rows=await sb(path,query);
+ return {order,rows:rows||[]};
+}
+function LiveKrukasMetingen({report}){
+ const labels=[["no","Positie"],["a1","A1"],["a2","A2"],["b1","B1"],["b2","B2"],["hs","HS"],["roughness","Ruwheid"],["supported","Ondersteund"],["betweenCenters","Tussen centers"]];
+ const cel={padding:"6px 9px",textAlign:"left",borderBottom:"1px solid #d5dfe6"};
+ return React.createElement("section",null,
+  ...[["Hoofdtappen",report.main_journals],["Krukpennen",report.crankpins]].map(([label,rows])=>React.createElement("div",{key:label,style:{marginBottom:12}},
+   React.createElement("h3",{style:{fontSize:15}},label),
+   React.createElement("table",{style:{width:"100%",borderCollapse:"collapse"}},
+    React.createElement("thead",null,React.createElement("tr",null,...labels.map(([key,title])=>React.createElement("th",{key,scope:"col",style:cel},title)))),
+    React.createElement("tbody",null,...(rows||[]).map((row,i)=>React.createElement("tr",{key:i},...labels.map(([key])=>React.createElement("td",{key,style:cel},row[key]??"")))))
+   )
+  )),
+  report.ndt?.result&&React.createElement("p",null,"NDT-bevindingen ",report.ndt.result),
+  report.remarks&&React.createElement("p",{style:{whiteSpace:"pre-wrap"}},report.remarks)
+ );
+}
+function MonteurVoortgangRapport({snapshot,phase,pistonTemplates,rodTemplates,getKlustypeNaam}){
+ const {order,rows}=snapshot;
+ const code=order.klustype;
+ if(!rows.length)return React.createElement("p",null,"Er zijn nog geen rapportgegevens opgeslagen.");
+ if(isCilinderkopKlustype(code)){
+  const koppen=rows.map(row=>restoreCylinderHeadLimits(rowToKop(row),order.motortype));
+  const data=normaliseKopCustomerData(koppen,order.cilinderkop_klantdata);
+  return React.createElement(CustomerCylinderHeadReport,{werkorder:order,koppen,data:{...data,activePhase:phase}});
+ }
+ if(isZuigerKlustype(code)){
+  const norm=s=>String(s||"").toLowerCase().replace(/[^a-z0-9]/g,"").replace(/^yanmar/,"");
+  const motor=norm(order.motortype);
+  const template=pistonTemplates.find(t=>t.code===order.rapport_template_code)||
+    (motor?pistonTemplates.find(t=>norm(t.naam)===motor):null)||null;
+  return React.createElement(CustomerPistonReport,{werkorder:order,rapporten:rows.map(normaliseZuiger),template});
+ }
+ if(isDrijfstangKlustype(code)){
+  const template=rodTemplates.find(t=>t.code===order.rapport_template_code)||null;
+  const positions=template?.positions||["AA","BB","CC","DD","EE","FF","GG"];
+  return React.createElement(CustomerConnectingRodReport,{werkorder:order,rapporten:rows.map(r=>normaliseDrijfstang(r,positions)),template});
+ }
+ if(isKrukasKlustype(code))return React.createElement(LiveKrukasMetingen,{report:rows[0]});
+ return React.createElement(CustomerGenericReport,{werkorder:order,label:getKlustypeNaam(code),componentRapport:rows[0]});
+}
+function LiveMonteursOverzicht({navigation,palette,monteurs,getKlustypeNaam,pistonTemplates,rodTemplates}){
+ const [opdrachten,setOpdrachten]=useState(null);
+ const [filter,setFilter]=useState("");
+ const [selectedId,setSelectedId]=useState("");
+ const [snapshot,setSnapshot]=useState(null);
+ const [phase,setPhase]=useState("before");
+ const [updatedAt,setUpdatedAt]=useState(null);
+ const [issue,setIssue]=useState("");
+ const [detailIssue,setDetailIssue]=useState("");
+ const [refreshKey,setRefreshKey]=useState(0);
+ useEffect(()=>{
+  let running=false;
+  const controller=new AbortController();
+  const refresh=async()=>{
+   if(running)return;
+   running=true;
+   try{
+    const rows=await sb(`werkopdrachten?select=id,order_nummer,schip_klant,datum,werkorders!inner(id,klustype,motortype,status,uitgevoerd,assigned_monteurs,monteur)&werkorders.status=in.(${MONTEUR_WERKORDER_STATUSSEN.join(",")})&order=created_at.desc`,{signal:controller.signal});
+    if(controller.signal.aborted)return;
+    setOpdrachten(rows||[]);
+    setUpdatedAt(new Date());
+    setIssue("");
+   }catch{
+    if(!controller.signal.aborted)setIssue("Het overzicht kon niet worden ververst.");
+   }finally{running=false;}
+  };
+  refresh();
+  const timer=window.setInterval(refresh,10000);
+  window.addEventListener("focus",refresh);
+  return()=>{controller.abort();window.clearInterval(timer);window.removeEventListener("focus",refresh);};
+ },[refreshKey]);
+ useEffect(()=>{
+  setDetailIssue("");
+  if(!selectedId)return;
+  let running=false,previous=null;
+  const controller=new AbortController();
+  const refresh=async()=>{
+   if(running)return;
+   running=true;
+   try{
+    const value=await leesMonteurVoortgang(selectedId,controller.signal);
+    if(controller.signal.aborted)return;
+    if(!value){setSnapshot(null);setDetailIssue("Deze werkorder is niet meer beschikbaar.");return;}
+    const current=JSON.stringify(value);
+    if(previous!==current){previous=current;setSnapshot(value);}
+    setDetailIssue("");
+   }catch{
+    if(!controller.signal.aborted)setDetailIssue("De voortgang kon niet worden ververst.");
+   }finally{running=false;}
+  };
+  refresh();
+  const timer=window.setInterval(refresh,10000);
+  return()=>{controller.abort();window.clearInterval(timer);};
+ },[selectedId,refreshKey]);
+ const groepen=liveWerkordersPerMonteur(opdrachten||[],monteurs);
+ const zichtbaar=groepen.filter(g=>filter?g.key===filter:g.werkorders.length>0);
+ const frame={background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:14,minWidth:0};
+ const btn={type:"button",style:{padding:"7px 11px",border:`1px solid ${palette.line}`,borderRadius:6,background:"#fff",cursor:"pointer",fontWeight:700}};
+ const rapport=snapshot?.order.id===selectedId?snapshot:null;
+ return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},
+  navigation,
+  React.createElement("div",{className:"nv-workspace",style:{padding:24,maxWidth:1120,margin:"0 auto"}},
+   React.createElement("h1",{style:{fontSize:22,margin:"0 0 8px"}},"Monteurs live"),
+   React.createElement("div",{style:{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:12}},
+    React.createElement("label",null,"Monteur ",
+     React.createElement("select",{value:filter,onChange:e=>setFilter(e.target.value),style:{padding:6}},
+      React.createElement("option",{value:""},"Alle monteurs"),...groepen.map(g=>React.createElement("option",{key:g.key,value:g.key},g.naam+" ("+g.werkorders.length+")"))
+     )
+    ),
+    React.createElement("button",{...btn,onClick:()=>setRefreshKey(n=>n+1)},"Vernieuwen"),
+    React.createElement("span",{style:{fontSize:13,color:"#52606a"}},updatedAt?
+     "Opgehaald om "+updatedAt.toLocaleTimeString("nl-NL",{timeZone:"Europe/Amsterdam",hour:"2-digit",minute:"2-digit",second:"2-digit"})+" · Vernieuwt elke 10 seconden":
+     !issue?"Werkorders laden…":"")
+   ),
+   issue&&React.createElement("p",{role:"alert"},issue),
+   opdrachten&&!zichtbaar.length&&React.createElement("p",null,"Er zijn geen actieve werkorders toegewezen."),
+   ...zichtbaar.map(g=>React.createElement("section",{key:g.key,style:{...frame,marginBottom:8}},
+    React.createElement("h2",{style:{fontSize:16,margin:"0 0 7px"}},g.naam," (",g.werkorders.length,")"),
+    g.werkorders.length?g.werkorders.map(order=>React.createElement("button",{
+     ...btn,key:order.id,"aria-pressed":selectedId===order.id,onClick:()=>{setSelectedId(order.id);setPhase("before");},
+     style:{...btn.style,background:selectedId===order.id?"#eaf1f7":"#fff",display:"flex",alignItems:"center",flexWrap:"wrap",gap:9,width:"100%",textAlign:"left",marginTop:5}
+    },React.createElement("strong",null,order.werkopdracht.order_nummer),order.werkopdracht.schip_klant,getKlustypeNaam(order.klustype),
+     order.motortype==="-"?"":order.motortype,React.createElement(StatusBadge,{status:order.status}),order.uitgevoerd?"Uitgevoerd":""
+    )):React.createElement("p",{style:{margin:0}},"Geen actieve werkorders.")
+   )),
+   selectedId&&React.createElement("section",{style:{...frame,marginTop:12}},
+    React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap"}},
+     React.createElement("h2",{style:{fontSize:17,margin:0}},"Opgeslagen voortgang",rapport?" — "+rapport.order.werkopdracht?.order_nummer:""),
+     React.createElement("button",{...btn,onClick:()=>{setSelectedId("");setSnapshot(null);}},"Sluiten")
+    ),
+    detailIssue&&React.createElement("p",{role:"alert"},detailIssue),
+    !rapport&&!detailIssue&&React.createElement("p",{role:"status"},"Rapport laden…"),
+    rapport&&React.createElement(React.Fragment,null,
+     React.createElement("p",{style:{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}},
+      React.createElement(StatusBadge,{status:rapport.order.status}),"Alleen bekijken"
+     ),
+     rapport.order.monteur_opmerking&&React.createElement("p",{style:{whiteSpace:"pre-wrap"}},React.createElement("strong",null,"Opmerkingen monteur "),rapport.order.monteur_opmerking),
+     rapport.order.opmerking_controle&&React.createElement("p",{style:{whiteSpace:"pre-wrap"}},React.createElement("strong",null,"Laatste controleopmerking "),rapport.order.opmerking_controle),
+     isCilinderkopKlustype(rapport.order.klustype)&&React.createElement("label",null,"Rapportfase ",
+      React.createElement("select",{value:phase,onChange:e=>setPhase(e.target.value),style:{padding:6}},
+       React.createElement("option",{value:"before"},"VOOR"),React.createElement("option",{value:"after"},"NA"))
+     ),
+     React.createElement("div",{style:{overflowX:"auto",marginTop:9}},
+      React.createElement(MonteurVoortgangRapport,{snapshot:rapport,phase,pistonTemplates,rodTemplates,getKlustypeNaam})
+     )
+    )
+   )
+  )
+ );
+}
+
 function lsGet(key, fallback) {
   try {
     const v = window.localStorage.getItem(key);
@@ -3783,7 +3969,7 @@ function App() {
       React.createElement("p",{className:"nv-nav-caption"},"WERKOMGEVING"),
       React.createElement("nav",{className:"nv-nav","aria-label":"Hoofdnavigatie"},
         ...beschikbareModi.map(m=>React.createElement("button",{key:m,type:"button",
-          "aria-current":mode===m&&!["rapporten","klustypen","analyse"].includes(view)?"page":undefined,
+          "aria-current":mode===m&&!["rapporten","klustypen","analyse","monteurs"].includes(view)?"page":undefined,
           "aria-description":roleAlerts[m]?`${roleAlerts[m]} ${alertDescriptions[m]}`:undefined,
           onClick:()=>nicoNav(m,"overzicht")
         },React.createElement(NicoIcon,{name:m==="kantoor"?"office":m==="controle"?"supervisor":"tools"}),nicoRoleLabel[m],
@@ -3794,7 +3980,10 @@ function App() {
         mode==="kantoor"?React.createElement("button",{type:"button","aria-current":view==="klustypen"?"page":undefined,onClick:()=>nicoNav("kantoor","klustypen")},React.createElement(NicoIcon,{name:"settings"}),"Manage Job Types"):null,
         canAccessCustomerReports&&React.createElement("button",{type:"button","aria-current":view==="analyse"?"page":undefined,
           onClick:()=>nicoNav("kantoor","analyse"),style:{paddingLeft:24}
-        },React.createElement(NicoIcon,{name:"report"}),"Analyse")
+        },React.createElement(NicoIcon,{name:"report"}),"Analyse"),
+        canAccessCustomerReports&&React.createElement("button",{type:"button","aria-current":view==="monteurs"?"page":undefined,
+          onClick:()=>nicoNav("kantoor","monteurs")
+        },React.createElement(NicoIcon,{name:"tools"}),"Monteurs live")
       ),
       React.createElement("div",{className:"nv-sidebar-bottom"},React.createElement("p",null,"ENGINE REPAIR DIVISION",React.createElement("br"),"We keep your operations running."))
     ),
@@ -3802,7 +3991,7 @@ function App() {
       React.createElement("div",{className:"nv-breadcrumb"},
         React.createElement("button",{type:"button",className:"nv-menu-toggle nv-outline","aria-label":"Menu openen of sluiten","aria-controls":"nv-sidebar","aria-expanded":nicoMenuOpen,onClick:()=>setNicoMenuOpen(v=>!v)},React.createElement(NicoIcon,{name:"menu"})),
         React.createElement("span",null,"Werkplaats"),React.createElement("span",{"aria-hidden":true},"/"),
-        React.createElement("b",null,view==="rapporten"?"Rapporten":view==="klustypen"?"Werkopdrachten beheren":view==="analyse"?"Analyse":nicoRoleLabel[mode])
+        React.createElement("b",null,view==="rapporten"?"Rapporten":view==="klustypen"?"Werkopdrachten beheren":view==="analyse"?"Analyse":view==="monteurs"?"Monteurs live":nicoRoleLabel[mode])
       ),
       React.createElement("div",{className:"nv-account"},React.createElement("span",{className:"nv-avatar","aria-hidden":true},monteurNaam.slice(0,1)),React.createElement("span",{className:"nv-account-name"},monteurNaam),React.createElement("button",{type:"button",className:"nv-outline",onClick:logout},"Sign out"))
     )
@@ -3935,6 +4124,10 @@ function App() {
     return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg,color:palette.ink}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:1100,margin:"0 auto"}},React.createElement("h1",{style:{fontSize:21,margin:"0 0 18px"}},"Assign technician & review reports"),ErrorBanner,section("Awaiting review",teControleren,"There are currently no reports awaiting review.",palette.accent),section("Awaiting assignment — Assign technician",awaitingAssignment,"There are currently no work orders awaiting technician assignment.","#5b5f52"),section("Assigned work",assignedWork,"There are currently no assigned work orders in progress.","#697e93")));
   }
 
+  if(canAccessCustomerReports&&view==="monteurs")return React.createElement(LiveMonteursOverzicht,{
+    navigation:ModeSwitch,palette,monteurs:allTechnicians,getKlustypeNaam,pistonTemplates:zuigerTemplates,rodTemplates:drijfstangTemplates
+  });
+
   if(canAccessCustomerReports&&view==="analyse"){
     const overzicht=analysePerMonteur(werkopdrachten,allTechnicians);
     const aantal=new Intl.NumberFormat("nl-NL");
@@ -4001,7 +4194,7 @@ function App() {
   React.createElement("datalist",{id:"draft-engine-type-list"},...(worDraft.klustype==="cilinderkop_overhaul_niet_yanmar"?Object.keys(CYLINDER_HEAD_SOURCE_REFERENCE):availableMotorsForReport(engineTypeOptions,worDraft.klustype)).map(x=>React.createElement(EnglishOption,{key:x,value:x}))))
 )),React.createElement("p",{style:{fontSize:13,margin:0}},"After creation, this work order goes to the workshop supervisor to assign a technician."),React.createElement(Field,{label:"Work description"},React.createElement("textarea",{rows:4,value:worDraft.werkbeschrijving,onChange:e=>setWorDraft({...worDraft,werkbeschrijving:e.target.value}),style:{...inputStyle,resize:"vertical"}})),isCilinderkopKlustype(worDraft.klustype)&&React.createElement(Field,{label:"Number of cylinder heads"},React.createElement(TextInput,{type:"number",min:1,value:worDraft.aantal,onChange:e=>setWorDraft({...worDraft,aantal:e.target.value})})),isZuigerKlustype(worDraft.klustype)&&React.createElement(Field,{label:"Number of pistons"},React.createElement(TextInput,{type:"number",min:1,max:24,value:worDraft.aantal,onChange:e=>setWorDraft({...worDraft,aantal:e.target.value})})),String(worDraft.klustype).startsWith("brandstof_pomp")&&React.createElement(Field,{label:"Number of fuel pumps"},React.createElement(TextInput,{type:"number",min:1,max:100,value:worDraft.aantal,onChange:e=>setWorDraft({...worDraft,aantal:e.target.value})})),isDrijfstangKlustype(worDraft.klustype)&&React.createElement(Field,{label:"Number of connecting rods"},React.createElement(TextInput,{type:"number",min:1,max:24,value:worDraft.aantal,onChange:e=>setWorDraft({...worDraft,aantal:e.target.value})})),btn("+ Add Work Order",addWerkorder,{background:palette.accent,color:"#fff",border:"none"})),React.createElement("div",{style:{marginTop:14}},btn("Done — Back to Overview",()=>{setView("overzicht");setHuidigeWerkopdracht(null)}))));
 
-  if(mode==="monteur"&&view==="overzicht") return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:900,margin:"0 auto"}},React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}},React.createElement("h1",{style:{fontSize:20}},"My Work Orders"),btn("Vernieuwen",()=>loadMonteurLijst())),!monteurNaam&&React.createElement("div",{style:{background:"#fff6ef",border:"1px solid #c25a2c",borderRadius:6,padding:10,marginBottom:12,fontSize:13}},"Please select your name at the top right first."),ErrorBanner,React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:10}},monteurWerkorders.map(wor=>React.createElement("button",{key:wor.id,onClick:()=>openWerkorder(wor,wor.werkopdrachten),style:{textAlign:"left",padding:14,borderRadius:8,border:`1px solid ${palette.line}`,background:"#fff",cursor:"pointer"}},React.createElement("b",null,wor.werkopdrachten?.order_nummer," — ",wor.werkopdrachten?.schip_klant),React.createElement("div",{style:{fontSize:13,color:"#666",margin:"4px 0"}},getKlustypeNaam(wor.klustype)," · ",wor.motortype==="-"?"":wor.motortype),React.createElement(StatusBadge,{status:wor.status}))))));
+  if(mode==="monteur"&&view==="overzicht") return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:900,margin:"0 auto"}},React.createElement("div",{style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}},React.createElement("h1",{style:{fontSize:20}},"My Work Orders"),btn("Vernieuwen",()=>loadMonteurLijst())),monteurNaam&&React.createElement("p",{style:{margin:"8px 0",fontSize:13,color:"#52606a"}},"Ingelogd als ",React.createElement("strong",null,monteurNaam)),monteurNaam&&!monteurWerkorders.length&&!loadError&&React.createElement("p",null,"Er zijn geen werkorders aan dit account toegewezen."),!monteurNaam&&React.createElement("div",{style:{background:"#fff6ef",border:"1px solid #c25a2c",borderRadius:6,padding:10,marginBottom:12,fontSize:13}},"Please select your name at the top right first."),ErrorBanner,React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:10}},monteurWerkorders.map(wor=>React.createElement("button",{key:wor.id,onClick:()=>openWerkorder(wor,wor.werkopdrachten),style:{textAlign:"left",padding:14,borderRadius:8,border:`1px solid ${palette.line}`,background:"#fff",cursor:"pointer"}},React.createElement("b",null,wor.werkopdrachten?.order_nummer," — ",wor.werkopdrachten?.schip_klant),React.createElement("div",{style:{fontSize:13,color:"#666",margin:"4px 0"}},getKlustypeNaam(wor.klustype)," · ",wor.motortype==="-"?"":wor.motortype),React.createElement(StatusBadge,{status:wor.status}))))));
 
   if(view==="werkorder"&&activeWerkorder){
     const lockedEngineType=activeWerkorder.motortype&&activeWerkorder.motortype!=="-"?activeWerkorder.motortype:"—";
