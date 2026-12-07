@@ -1736,13 +1736,26 @@ function NonYanmarInspectionPages({kop,model,phase="before"}){
   const [name,dims]=layout[index];
   return React.createElement("div",null,heading(name),table(["Position",...dims.map(d=>d+" (mm)"),"Condition"],["S1","S2","E1","E2"].map(pos=>[pos,...dims.map(dim=>stored["detail_"+phase+"_"+index+"_"+pos+"_"+dim]?.measured),stored["condition_"+phase+"_"+index+"_"+pos]?.measured])));
  }
+ const isMakM25=key==="MAK M25";
+ // Keep the original positional source keys even when the report page changes.
+ const referenceRows=(cylinderHeadSourceSpecification(model)||[]).flatMap(([label,spec],i)=>{
+  const reading=stored[phase+"_"+i]?.measured;
+  const printedSpec=String(spec).replace(/^Not specified(?: in this upload)?\.\s*/i,"").replace(/^Not specified:.*$/i,"");
+  if(!printedSpec&&(reading==null||reading===""))return [];
+  return [[label,printedSpec,val(reading),nonYanmarAssessment(reading,label,spec)||"—"]];
+ });
+ const referenceTable=rows=>table(["Measurement","Manufacturer specification","Measured","Assessment"],rows);
  const seats=(kop.seatRing||[]).map(r=>{
   const limit=makerSeatDiameterLimit(model,r.id);const result=isRejected(r.measured,limit,"max");
   return [r.id,val(r.measured),val(limit),result===null?"NOT EVALUATED":result?"NOT OK":"OK"];
  });
+ const recordedSeats=(kop.seatRing||[]).filter(r=>r.measured!==""&&r.measured!=null);
  const valveReadings=(kop.valve||[]).filter(r=>[r.measuredQ,r.measuredR].some(v=>v!==""&&v!=null));
- add("Seat rings & valves",heading("Seat ring — sealing surface diameter"),table(["Position","Measured (mm)","Maximum (mm)","Assessment"],seats),
-  layout?detailGroup(layout.findIndex(g=>/disc/i.test(g[0]))):React.createElement("p",null,"Manufacturer valve dimensions are listed on the source specification pages."),
+ add("Seat rings & valves",
+  isMakM25&&referenceRows.length?React.createElement("div",null,heading("Manufacturer limits & recorded readings"),referenceTable(referenceRows)):null,
+  isMakM25?(recordedSeats.length?heading("Additional recorded seat ring diameters"):null):heading("Seat ring — sealing surface diameter"),
+  isMakM25?(recordedSeats.length?table(["Position","Measured (mm)"],recordedSeats.map(r=>[r.id,r.measured])):null):table(["Position","Measured (mm)","Maximum (mm)","Assessment"],seats),
+  layout?detailGroup(layout.findIndex(g=>/disc/i.test(g[0]))):isMakM25?null:React.createElement("p",null,"Manufacturer valve dimensions are listed on the source specification pages."),
   valveReadings.length?React.createElement("div",null,heading("Additional recorded valve dimensions"),table(["Position","Q measured (mm)","R measured (mm)","Q / R limits"],valveReadings.map(r=>[r.id,r.measuredQ,r.measuredR,[r.limitQ,r.limitR].map(val).join(" / ")]))):null);
  add("Valve stems",detailGroup(layout?layout.findIndex(g=>/stem|spindle/i.test(g[0])):-1),heading("Additional recorded stem measurements"),table(["Position","Measured A (mm)","Measured B (mm)","Nominal (mm)","Deviation limit (mm)"],(kop.valveStem||[]).map(r=>[r.id,r.measuredA??r.measured,r.measuredB,r.nominal,r.limit])));
  add("Valve guides",detailGroup(layout?layout.findIndex(g=>/guide/i.test(g[0])):-1),heading("Additional recorded guide measurements"),table(["Position","Measured (mm)","Nominal (mm)","Deviation limit (mm)"],(kop.valveGuide||[]).map(r=>[r.id,r.measured,r.nominal,r.limit])));
@@ -1760,18 +1773,16 @@ function NonYanmarInspectionPages({kop,model,phase="before"}){
   ["Seat bores — original manufacturer illustration","assets/w20-seat-bores-d2-d4-d5.png"]
  ]:key==="MAK M25"?[["Inlet seat ring & bore — original manufacturer illustration","assets/mak25-inlet-original.svg"]]:[];
  drawings.forEach(([title,src])=>add(title,React.createElement("figure",{style:{margin:"12px 0"}},React.createElement("img",{src,alt:title,style:{display:"block",maxWidth:"100%",maxHeight:"165mm",objectFit:"contain"}}),React.createElement("figcaption",{style:{fontSize:9,marginTop:6}},title))));
- // Keep the original positional source keys, with bounded pages for long specifications.
- const references=cylinderHeadSourceSpecification(model)||[];let batch=[],weight=0;
- const flush=()=>{if(!batch.length)return;const rows=batch;add("Manufacturer limits & recorded readings",table(["Measurement","Manufacturer specification","Measured","Assessment"],rows));batch=[];weight=0;};
- references.forEach(([label,spec],i)=>{
-  const reading=stored[phase+"_"+i]?.measured;
-  const printedSpec=String(spec).replace(/^Not specified(?: in this upload)?\.\s*/i,"").replace(/^Not specified:.*$/i,"");
-  if(!printedSpec&&(reading==null||reading===""))return;
-  const row=[label,printedSpec,val(reading),nonYanmarAssessment(reading,label,spec)||"—"];
-  const size=row.join(" ").length;
-  if(batch.length>=5||weight+size>1400)flush();
-  batch.push(row);weight+=size;
- });flush();
+ if(!isMakM25){
+  let batch=[],weight=0;
+  const flush=()=>{if(!batch.length)return;add("Manufacturer limits & recorded readings",referenceTable(batch));batch=[];weight=0;};
+  for(const row of referenceRows){
+   const size=row.join(" ").length;
+   if(batch.length>=5||weight+size>1400)flush();
+   batch.push(row);weight+=size;
+  }
+  flush();
+ }
  const review=NON_YANMAR_SOURCE_REVIEWS[key];
  if(review){
   const notes=review.notes.map(t=>["Source note",t]);
