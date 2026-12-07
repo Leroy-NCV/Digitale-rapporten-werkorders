@@ -1577,7 +1577,10 @@ function yanmarReportFields(kop,model){
  const tolerance=r=>Array.isArray(r.manufacturingTolerance)?r.manufacturingTolerance.map(signed).join(" / ")+" mm":"Not specified";
  for(const [kind,pos,label] of [["s","S1","Inlet"],["e","E1","Exhaust"]]){
   const guide=by("valveGuide",pos),stem=by("valveStem",pos);
-  fields["guide_reference_"+kind]=label+": nominal "+num(guide.nominal)+" mm; maximum "+num(absolute(guide))+" mm"+(guide.nominal===""||guide.nominal==null?" (reference not specified)":"");
+  const guideMaximum=absolute(guide);
+  const knownNominal=guide.nominal!==""&&guide.nominal!=null;
+  fields["guide_reference_"+kind]=!knownNominal&&guideMaximum===""?label+": nominal and maximum diameters not specified":
+    label+": nominal "+(knownNominal?num(guide.nominal)+" mm":"not specified")+"; maximum "+(guideMaximum===""?"not specified":num(guideMaximum)+" mm");
   fields["guide_tolerance_"+kind]=label+" guide manufacturing tolerance: "+tolerance(guide)+(guide.nominalOffset!=null?" | Nominal deviation: "+signed(guide.nominalOffset)+" mm":"")+(guide.nominalTolerance!=null?" | Tolerance: "+num(guide.nominalTolerance)+" mm":"");
   fields["stem_tolerance_"+kind]=label+" stem manufacturing tolerance: "+tolerance(stem);
  }
@@ -1634,16 +1637,24 @@ function cylinderReportPdfChunks(element){
  const shell=()=>{const node=report.cloneNode(false);node.removeAttribute("id");return node;};
  const chunks=[],header=shell();
  for(const node of report.children){if(node===measurements)break;header.appendChild(node.cloneNode(true));}
- if(header.children.length)chunks.push(header);
+ const firstYanmarSheet=measurements.querySelector(".yanmar-measurement-page");
+ if(!firstYanmarSheet&&header.children.length)chunks.push(header);
  for(const head of measurements.querySelectorAll(":scope > .cylinder-head-measurements-item")){
   const inspections=head.querySelectorAll(".yanmar-approved-inspection, .manufacturer-approved-inspection");
   for(const approved of inspections){
    // Each original measurement sheet is already a complete page. Render it alone,
    // without html2pdf's CSS padding algorithm or a multi-page canvas.
    for(const sheet of approved.querySelectorAll(".yanmar-measurement-page, .manufacturer-measurement-page")){
-    const chunk=shell(),copy=sheet.cloneNode(true);
+    const firstPage=sheet===firstYanmarSheet&&chunks.length===0;
+    const chunk=firstPage?header:shell(),copy=sheet.cloneNode(true);
     copy.style.pageBreakBefore="auto";copy.style.breakBefore="auto";
     chunk.setAttribute("data-pdf-fixed-page","true");
+    if(firstPage){
+      const phase=measurements.querySelector(":scope > h2");
+      if(phase)chunk.appendChild(phase.cloneNode(true));
+      const image=copy.querySelector("img");
+      if(image)Object.assign(image.style,{height:"auto",width:"auto",maxWidth:"100%",maxHeight:"205mm",margin:"0 auto"});
+    }
     const heading=head.querySelector("h3");if(heading)chunk.appendChild(heading.cloneNode(true));
     chunk.appendChild(copy);chunks.push(chunk);
    }
