@@ -1577,11 +1577,16 @@ function yanmarReportFields(kop,model){
  const tolerance=r=>Array.isArray(r.manufacturingTolerance)?r.manufacturingTolerance.map(signed).join(" / ")+" mm":"Not specified";
  for(const [kind,pos,label] of [["s","S1","Inlet"],["e","E1","Exhaust"]]){
   const guide=by("valveGuide",pos),stem=by("valveStem",pos);
+  const diameters=[];
+  if(guide.nominal!==""&&guide.nominal!=null)diameters.push("nominal "+num(guide.nominal)+" mm");
   const guideMaximum=absolute(guide);
-  const knownNominal=guide.nominal!==""&&guide.nominal!=null;
-  fields["guide_reference_"+kind]=!knownNominal&&guideMaximum===""?label+": nominal and maximum diameters not specified":
-    label+": nominal "+(knownNominal?num(guide.nominal)+" mm":"not specified")+"; maximum "+(guideMaximum===""?"not specified":num(guideMaximum)+" mm");
-  fields["guide_tolerance_"+kind]=label+" guide manufacturing tolerance: "+tolerance(guide)+(guide.nominalOffset!=null?" | Nominal deviation: "+signed(guide.nominalOffset)+" mm":"")+(guide.nominalTolerance!=null?" | Tolerance: "+num(guide.nominalTolerance)+" mm":"");
+  if(guideMaximum!=="")diameters.push("maximum "+num(guideMaximum)+" mm");
+  fields["guide_reference_"+kind]=diameters.length?label+": "+diameters.join("; "):"";
+  const guideTolerances=[];
+  if(Array.isArray(guide.manufacturingTolerance)&&guide.manufacturingTolerance.length)guideTolerances.push("guide manufacturing tolerance: "+tolerance(guide));
+  if(guide.nominalOffset!=null)guideTolerances.push("nominal deviation: "+signed(guide.nominalOffset)+" mm");
+  if(guide.nominalTolerance!=null)guideTolerances.push("tolerance: "+num(guide.nominalTolerance)+" mm");
+  fields["guide_tolerance_"+kind]=guideTolerances.length?label+" "+guideTolerances.join(" | "):"";
   fields["stem_tolerance_"+kind]=label+" stem manufacturing tolerance: "+tolerance(stem);
  }
  const range=(n,t)=>num(n)+" - "+num(n+t);
