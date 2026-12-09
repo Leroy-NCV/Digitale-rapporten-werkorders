@@ -652,6 +652,7 @@ function yanmarExhaustSeatCatalogue(model,includeFamilyVariants=true){
  if(includeFamilyVariants){
   const ey=key.match(/^(?:6)?(EY18|EY22)(?:A?LW)?$/);
   if(ey)return YANMAR_EXHAUST_POCKET_PROFILES.filter(p=>p.id===ey[1].toLowerCase());
+  if(/^6EY22(?:A?LWS|AW(?:HV|DV|UV|SV|EV|GV))$/.test(key))return YANMAR_EXHAUST_POCKET_PROFILES.filter(p=>p.id==="ey22");
   if(/^(?:6|8)?N21(?:(?:A?L|A)(?:[DUSREG][VWNU])?)?$/.test(key))return YANMAR_EXHAUST_POCKET_PROFILES.filter(p=>p.id==="n21");
   if(/^(?:6|8)?N330(?:L[A-Z]{0,2})?$/.test(key))return YANMAR_EXHAUST_POCKET_PROFILES.filter(p=>p.id==="n330");
  }
@@ -1477,26 +1478,221 @@ const N21_CYLINDER_HEAD_CATALOGUE={
  path:"./assets/yanmar-6n21al-dv-cilinderkop-fig21.svg",width:854,height:1134,
  parts:N21ALDV_CYLINDER_HEAD_PARTS,assemblies:N21ALDV_CYLINDER_HEAD_ASSEMBLIES
 };
-function CylinderHeadPartsCatalogue({model,selectedModel,onSelect,parts,phase,onChange}){
+const EY22_CYLINDER_HEAD_CATALOGUES = [
+ {
+  key:"ey22-lw-mdo",modelColumns:{"6EY22LW":"A","6EY22ALW":"B"},book:"0CH10-M38302EN",fig:40,pages:"50–51",spec:"MDO",path:"./assets/yanmar-ey22-lw-mdo-cilinderkop.svg",width:1000,height:1227,
+  parts:[
+   [5,"150633-11080","Inlaatzitting","Valve seat",""],
+   [6,"150633-11090","Uitlaatzitting standaard","Valve seat",""],
+   [7,"150633-11650","Verstuiverhuls","Sleeve",""],
+   [9,"150633-11810","O-ring uitlaatzitting","Seal",""],
+   [18,"150633-11110","Inlaatklep","Valve",""],
+   [19,"150633-11120","Uitlaatklep","Valve",""],
+   [20,"150633-11170","Klepgeleider","Valve guide",""],
+   [22,"150633-11460","Klepveer buiten","Valve","Controleer de revisieregel voor het motornummer."],
+   ["22-1","150633-11461","Klepveer buiten, revisieregel","Valve","Controleer het motornummer."],
+   [23,"150633-11470","Klepveer binnen","Valve","Controleer de revisieregel voor het motornummer."],
+   ["23-1","150633-11471","Klepveer binnen, revisieregel","Valve","Controleer het motornummer."],
+   [25,"150633-11600","Kleprotator","Valve rotator",""],
+   [31,"150633-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [32,"150633-11640","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."]
+  ],
+  assemblies:[]
+ },
+ {
+  key:"ey22-lw-hfo",modelColumns:{"6EY22LW":"A","6EY22ALW":"B"},book:"0CH10-M38302EN",fig:41,pages:"52–53",spec:"HFO",path:"./assets/yanmar-ey22-lw-hfo-cilinderkop.svg",width:1000,height:1227,
+  parts:[
+   [5,"150633-11080","Inlaatzitting","Valve seat",""],
+   [6,"150633-11090","Uitlaatzitting standaard","Valve seat",""],
+   [7,"150633-11670","Verstuiverhuls","Sleeve",""],
+   [9,"150633-11810","O-ring uitlaatzitting","Seal",""],
+   [18,"150633-11110","Inlaatklep","Valve",""],
+   [19,"150633-11120","Uitlaatklep","Valve",""],
+   [20,"150633-11170","Klepgeleider","Valve guide",""],
+   [22,"150633-11460","Klepveer buiten","Valve","Controleer de revisieregel voor het motornummer."],
+   ["22-1","150633-11461","Klepveer buiten, revisieregel","Valve","Controleer het motornummer."],
+   [23,"150633-11470","Klepveer binnen","Valve","Controleer de revisieregel voor het motornummer."],
+   ["23-1","150633-11471","Klepveer binnen, revisieregel","Valve","Controleer het motornummer."],
+   [25,"150633-11600","Kleprotator","Valve rotator",""],
+   [32,"150633-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [33,"150633-11640","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."]
+  ],
+  assemblies:[]
+ },
+ {
+  key:"ey22-lws-mdo",modelColumns:{"6EY22LWS":"A","6EY22ALWS":"B"},book:"0CH50-M00470EN",fig:40,pages:"49–50",spec:"MDO",path:"./assets/yanmar-ey22-lws-mdo-cilinderkop.svg",width:1000,height:1227,
+  parts:[
+   [5,"150633-11080","Inlaatzitting","Valve seat",""],
+   [6,"150633-11090","Uitlaatzitting standaard","Valve seat",""],
+   [7,"150633-11650","Verstuiverhuls","Sleeve",""],
+   [9,"150633-11810","O-ring uitlaatzitting","Seal",""],
+   [18,"150633-11110","Inlaatklep","Valve",""],
+   [19,"150633-11120","Uitlaatklep","Valve",""],
+   [20,"150633-11170","Klepgeleider","Valve guide",""],
+   [22,"150633-11460","Klepveer buiten","Valve","Controleer de revisieregel voor het motornummer."],
+   ["22-1","150633-11461","Klepveer buiten, revisieregel","Valve","Controleer het motornummer."],
+   [23,"150633-11470","Klepveer binnen","Valve","Controleer de revisieregel voor het motornummer."],
+   ["23-1","150633-11471","Klepveer binnen, revisieregel","Valve","Controleer het motornummer."],
+   [25,"150633-11600","Kleprotator","Valve rotator",""],
+   [31,"150633-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [32,"150633-11640","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."]
+  ],
+  assemblies:[]
+ },
+ {
+  key:"ey22-lws-hfo",modelColumns:{"6EY22LWS":"A","6EY22ALWS":"B"},book:"0CH50-M00470EN",fig:41,pages:"51–52",spec:"HFO",path:"./assets/yanmar-ey22-lws-hfo-cilinderkop.svg",width:1000,height:1227,
+  parts:[
+   [5,"150633-11080","Inlaatzitting","Valve seat",""],
+   [6,"150633-11090","Uitlaatzitting standaard","Valve seat",""],
+   [7,"150633-11670","Verstuiverhuls","Sleeve",""],
+   [9,"150633-11810","O-ring uitlaatzitting","Seal",""],
+   [18,"150633-11110","Inlaatklep","Valve",""],
+   [19,"150633-11120","Uitlaatklep","Valve",""],
+   [20,"150633-11170","Klepgeleider","Valve guide",""],
+   [22,"150633-11460","Klepveer buiten","Valve","Controleer de revisieregel voor het motornummer."],
+   ["22-1","150633-11461","Klepveer buiten, revisieregel","Valve","Controleer het motornummer."],
+   [23,"150633-11470","Klepveer binnen","Valve","Controleer de revisieregel voor het motornummer."],
+   ["23-1","150633-11471","Klepveer binnen, revisieregel","Valve","Controleer het motornummer."],
+   [25,"150633-11600","Kleprotator","Valve rotator",""],
+   [32,"150633-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [33,"150633-11640","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."]
+  ],
+  assemblies:[]
+ },
+ {
+  key:"ey22-df-mdo",modelColumns:{"6EY22ALDF":"A"},book:"0CH50-M00500EN",fig:38,pages:"47–48",spec:"MDO",path:"./assets/yanmar-ey22-df-mdo-cilinderkop.svg",width:1000,height:1428,
+  parts:[
+   [4,"150663-11080","Inlaatzitting","Valve seat",""],
+   [5,"150663-11090","Uitlaatzitting standaard","Valve seat",""],
+   [6,"150633-11670","Verstuiverhuls","Sleeve",""],
+   [9,"150663-11810","O-ring uitlaatzitting","Seal",""],
+   [24,"150663-11110","Inlaatklep","Valve",""],
+   [26,"150633-11170","Klepgeleider","Valve guide",""],
+   [29,"150633-11461","Klepveer buiten","Valve",""],
+   [30,"150633-11471","Klepveer binnen","Valve",""],
+   [32,"150633-11600","Kleprotator","Valve rotator",""],
+   [39,"150633-11620","Klepsteelafdichting","Seal",""]
+  ],
+  assemblies:[]
+ },
+ {
+  key:"ey22-df-hfo",modelColumns:{"6EY22ALDF":"A"},book:"0CH50-M00500EN",fig:39,pages:"49–50",spec:"HFO",path:"./assets/yanmar-ey22-df-hfo-cilinderkop.svg",width:1000,height:1428,
+  parts:[
+   [4,"150663-11080","Inlaatzitting","Valve seat",""],
+   [5,"150663-11090","Uitlaatzitting standaard","Valve seat",""],
+   [6,"150633-11670","Verstuiverhuls","Sleeve",""],
+   [9,"150663-11810","O-ring uitlaatzitting","Seal",""],
+   [24,"150663-11110","Inlaatklep","Valve",""],
+   [25,"150663-11120","Uitlaatklep","Valve",""],
+   [27,"150633-11170","Klepgeleider","Valve guide",""],
+   [30,"150633-11461","Klepveer buiten","Valve",""],
+   [31,"150633-11471","Klepveer binnen","Valve",""],
+   [33,"150633-11600","Kleprotator","Valve rotator",""],
+   [40,"150633-11620","Klepsteelafdichting","Seal",""]
+  ],
+  assemblies:[]
+ },
+ {
+  key:"ey22-aw-mdo",modelColumns:{"6EY22AW-HV":"A","6EY22AW-DV":"B","6EY22AW-UV":"C","6EY22AW-SV":"D","6EY22AW-EV":"E","6EY22AW-GV":"F"},book:"0CH50-M00051EN",fig:38,pages:"47–48",spec:"MDO",path:"./assets/yanmar-ey22-aw-mdo-cilinderkop.svg",width:1000,height:1227,
+  parts:[
+   [4,"150633-11080","Inlaatzitting","Valve seat",""],
+   [5,"150633-11090","Uitlaatzitting standaard","Valve seat",""],
+   [6,"150633-11650","Verstuiverhuls","Sleeve",""],
+   [8,"150633-11810","O-ring uitlaatzitting","Seal",""],
+   [17,"150633-11110","Inlaatklep","Valve",""],
+   [18,"150633-11120","Uitlaatklep","Valve",""],
+   [19,"150633-11170","Klepgeleider","Valve guide",""],
+   [21,"150633-11460","Klepveer buiten","Valve","Controleer de revisieregel voor het motornummer."],
+   ["21-1","150633-11461","Klepveer buiten, revisieregel","Valve","Controleer het motornummer."],
+   [22,"150633-11470","Klepveer binnen","Valve","Controleer de revisieregel voor het motornummer."],
+   ["22-1","150633-11471","Klepveer binnen, revisieregel","Valve","Controleer het motornummer."],
+   [24,"150633-11600","Kleprotator","Valve rotator",""],
+   [30,"150633-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [31,"150633-11640","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."]
+  ],
+  assemblies:[]
+ },
+ {
+  key:"ey22-aw-hfo",modelColumns:{"6EY22AW-HV":"A","6EY22AW-DV":"B","6EY22AW-UV":"C","6EY22AW-SV":"D","6EY22AW-EV":"E","6EY22AW-GV":"F"},book:"0CH50-M00051EN",fig:39,pages:"49–50",spec:"HFO",path:"./assets/yanmar-ey22-aw-hfo-cilinderkop.svg",width:1000,height:1227,
+  parts:[
+   [4,"150633-11080","Inlaatzitting","Valve seat",""],
+   [5,"150633-11090","Uitlaatzitting standaard","Valve seat",""],
+   [6,"150633-11670","Verstuiverhuls","Sleeve",""],
+   [8,"150633-11810","O-ring uitlaatzitting","Seal",""],
+   [17,"150633-11110","Inlaatklep","Valve",""],
+   [18,"150633-11120","Uitlaatklep","Valve",""],
+   [19,"150633-11170","Klepgeleider","Valve guide",""],
+   [21,"150633-11460","Klepveer buiten","Valve","Controleer de revisieregel voor het motornummer."],
+   ["21-1","150633-11461","Klepveer buiten, revisieregel","Valve","Controleer het motornummer."],
+   [22,"150633-11470","Klepveer binnen","Valve","Controleer de revisieregel voor het motornummer."],
+   ["22-1","150633-11471","Klepveer binnen, revisieregel","Valve","Controleer het motornummer."],
+   [24,"150633-11600","Kleprotator","Valve rotator",""],
+   [31,"150633-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [32,"150633-11640","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."]
+  ],
+  assemblies:[]
+ },
+ {
+  key:"ey22-aw-eup",modelColumns:{"6EY22AW-HV":"A","6EY22AW-SV":"D","6EY22AW-EV":"E","6EY22AW-GV":"F"},book:"0CH50-M00051EN",fig:40,pages:"51–52",spec:"EUP",path:"./assets/yanmar-ey22-aw-eup-cilinderkop.svg",width:1000,height:1227,
+  parts:[
+   [4,"150633-11080","Inlaatzitting","Valve seat",""],
+   [5,"150633-11090","Uitlaatzitting standaard","Valve seat",""],
+   [6,"150633-11650","Verstuiverhuls","Sleeve",""],
+   [8,"150633-11810","O-ring uitlaatzitting","Seal",""],
+   [17,"150633-11110","Inlaatklep","Valve",""],
+   [18,"150633-11120","Uitlaatklep","Valve",""],
+   [19,"150633-11170","Klepgeleider","Valve guide",""],
+   [21,"150633-11460","Klepveer buiten","Valve","Controleer de revisieregel voor het motornummer."],
+   ["21-1","150633-11461","Klepveer buiten, revisieregel","Valve","Controleer het motornummer."],
+   [22,"150633-11470","Klepveer binnen","Valve","Controleer de revisieregel voor het motornummer."],
+   ["22-1","150633-11471","Klepveer binnen, revisieregel","Valve","Controleer het motornummer."],
+   [24,"150633-11600","Kleprotator","Valve rotator",""],
+   [30,"150633-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [31,"150633-11640","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."]
+  ],
+  assemblies:[]
+ }
+];
+function cylinderHeadPartsType(model,selectedModel){
+ const exact=String(model||"").toUpperCase().replace(/^YANMAR\s*/,"").trim();
+ const ey22=/^(?:6)?EY22(?:\(A\)LW(S)?|AW)?$/.test(exact)||EY22_CYLINDER_HEAD_CATALOGUES.some(item=>item.modelColumns[exact]);
+ const ey18=isYanmarEY18(model)||/^6EY18\(A\)L(W|WS)?$/.test(exact)||EY18_CYLINDER_HEAD_CATALOGUES.some(item=>item.models.includes(exact));
+ const models=ey22?[...new Set(EY22_CYLINDER_HEAD_CATALOGUES.flatMap(item=>Object.keys(item.modelColumns)))]:
+  ey18?EY18_CYLINDER_HEAD_CATALOGUES.flatMap(item=>item.models):[];
+ const available=exact.endsWith("EY22AW")?models.filter(type=>type.startsWith("6EY22AW-")):models;
+ const fixed=available.includes(exact)?exact:"";
+ return {available,fixed,chosen:fixed||(available.includes(selectedModel)?selectedModel:""),ey22};
+}
+
+function CylinderHeadPartsCatalogue({model,selectedModel,selectedSpec,onSelect,parts,phase,onChange}){
  if(isYanmar6N21ALDV(model))return React.createElement(CylinderHeadCatalogue,{catalogue:N21_CYLINDER_HEAD_CATALOGUE,parts,phase,onChange});
- const exactModel=String(model||"").toUpperCase().replace(/^YANMAR\s*/,"").trim();
- const available=EY18_CYLINDER_HEAD_CATALOGUES.flatMap(catalogue=>catalogue.models);
- const fixed=available.includes(exactModel)?exactModel:"";
- if(!fixed&&!isYanmarEY18(model)&&!/^6EY18\(A\)L(W|WS)?$/.test(exactModel))return null;
- const chosen=fixed||selectedModel;
- const catalogue=EY18_CYLINDER_HEAD_CATALOGUES.find(item=>item.models.includes(chosen));
+ const {available,fixed,chosen,ey22}=cylinderHeadPartsType(model,selectedModel);
+ if(!available.length)return null;
+ const matches=ey22?EY22_CYLINDER_HEAD_CATALOGUES.filter(item=>item.modelColumns[chosen]):
+  EY18_CYLINDER_HEAD_CATALOGUES.filter(item=>item.models.includes(chosen));
+ const catalogue=ey22?matches.find(item=>item.spec===selectedSpec):matches[0];
+ const serviceLabel=spec=>spec==="EUP"?"EUP — elektronische pomp":spec;
+ const title=ey22?chosen+" · "+serviceLabel(catalogue?.spec):chosen;
  return React.createElement(React.Fragment,null,
   !fixed&&onSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Cilinderkopuitvoering volgens typeplaatje ",
-   React.createElement("select",{value:catalogue?chosen:"",onChange:event=>onSelect(event.target.value)},
-    React.createElement("option",{value:""},"Kies de volledige EY18-uitvoering"),
+   React.createElement("select",{value:chosen,onChange:event=>onSelect(event.target.value,"")},
+    React.createElement("option",{value:""},"Kies de volledige uitvoering"),
     ...available.map(type=>React.createElement("option",{key:type,value:type},type))
    )
   ),
+  ey22&&matches.length>0&&onSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Cilinderkopspecificatie ",
+   React.createElement("select",{value:catalogue?.spec||"",onChange:event=>onSelect(chosen,event.target.value)},
+    React.createElement("option",{value:""},"Kies de gemonteerde specificatie"),
+    ...matches.map(item=>React.createElement("option",{key:item.spec,value:item.spec},serviceLabel(item.spec)))
+   )
+  ),
   catalogue&&React.createElement(CylinderHeadCatalogue,{
-   key:chosen,catalogue:{...catalogue,title:chosen,column:catalogue.models[0]===chosen?"A":"B"},parts,phase,onChange
+   key:catalogue.key+":"+chosen,
+   catalogue:{...catalogue,title,column:ey22?catalogue.modelColumns[chosen]:catalogue.models[0]===chosen?"A":"B"},parts,phase,onChange
   })
  );
 }
+
 
 function cataloguePartIndex(parts,ref,partNo,catalogue){
  const source=catalogue.book+" · fig. "+catalogue.fig+" · kolom "+catalogue.column+" · pos. "+ref;
@@ -1739,7 +1935,8 @@ function makeKopCustomerPhase(koppen,phase,existing){
 function normaliseKopCustomerData(koppen,data,model){
   const src=data&&typeof data==="object"?data:{};
   const before=makeKopCustomerPhase(koppen,"before",src.before);
-  return {partsCatalogueModel:src.partsCatalogueModel||"",activePhase:src.activePhase==="after"?"after":"before",before:syncCylinderInspectionParts(before,koppen,model),after:makeKopCustomerPhase(koppen,"after",src.after)};
+  const partsModel=cylinderHeadPartsType(model,src.partsCatalogueModel).chosen||model;
+  return {partsCatalogueModel:src.partsCatalogueModel||"",partsCatalogueSpec:src.partsCatalogueSpec||"",activePhase:src.activePhase==="after"?"after":"before",before:syncCylinderInspectionParts(before,koppen,partsModel),after:makeKopCustomerPhase(koppen,"after",src.after)};
 }
 
 function kopOptions(section,phase){
@@ -2243,9 +2440,9 @@ function CylinderCustomerEditor(props){
         )
       ),
       React.createElement("div",{style:{fontSize:12,color:"#666",marginBottom:10}},"Suggest from matrix adds missing rows only. Existing part numbers, quantities and remarks are preserved."),
-      phase==="before"&&React.createElement(CylinderInspectionPartSuggestions,{parts,model:werkorder.motortype}),
-      React.createElement(CylinderHeadPartsCatalogue,{key:phase,model:werkorder.motortype,selectedModel:kopKlantData.partsCatalogueModel,
-       onSelect:partsCatalogueModel=>updateKopCustomer({...kopKlantData,partsCatalogueModel}),parts,phase,onChange:saveParts}),
+      phase==="before"&&React.createElement(CylinderInspectionPartSuggestions,{parts,model:cylinderHeadPartsType(werkorder.motortype,kopKlantData.partsCatalogueModel).chosen||werkorder.motortype}),
+      React.createElement(CylinderHeadPartsCatalogue,{key:phase,model:werkorder.motortype,selectedModel:kopKlantData.partsCatalogueModel,selectedSpec:kopKlantData.partsCatalogueSpec,
+       onSelect:(partsCatalogueModel,partsCatalogueSpec)=>updateKopCustomer({...kopKlantData,partsCatalogueModel,partsCatalogueSpec}),parts,phase,onChange:saveParts}),
       React.createElement("div",{style:{overflowX:"auto"}},
         React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",minWidth:980,fontSize:12}},
           React.createElement("thead",null,React.createElement("tr",null,
@@ -4070,7 +4267,10 @@ function App() {
   }
 
   function updateKopCustomer(next){
-    if(next.before)next={...next,before:syncCylinderInspectionParts(next.before,koppen,activeWerkorder.motortype)};
+    if(next.before){
+     const partsModel=cylinderHeadPartsType(activeWerkorder.motortype,next.partsCatalogueModel).chosen||activeWerkorder.motortype;
+     next={...next,before:syncCylinderInspectionParts(next.before,koppen,partsModel)};
+    }
     setKopKlantData(next); const patch={cilinderkop_klantdata:next}; if(activeWerkorder.status==="goedgekeurd") patch.status="ter_controle"; debounce(async()=>{await sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify(patch),prefer:"return=minimal"});},"customer:"+activeWerkorder.id); setActiveWerkorder(p=>({...p,...patch})); }
   function setKopPhase(phase){ updateKopCustomer({...kopKlantData,activePhase:phase,[phase]:makeKopCustomerPhase(koppen,phase,kopKlantData?.[phase])}); }
   function updateKopCustomerCell(section,row,headIndex,value){ const phase=kopKlantData.activePhase||"before"; const p=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]); const arr=[...(p.matrix?.[section]?.[row]||[])]; arr[headIndex]=value; updateKopCustomer({...kopKlantData,[phase]:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}}); }
@@ -4893,11 +5093,12 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
  React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"before",kopKlantData.before),heads:koppen,phase:"before",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"before",kopKlantData.before);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,before:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))
  ),activePage===3&&React.createElement(React.Fragment,null,React.createElement("h2",{style:{fontSize:15}},"Assembly & Testing"),isMakM25&&sourceMeasurementFields("after"),detailedMeasurementFields("after"),!isMakM25&&sourceMeasurementFields("after"),React.createElement(ChecklistTable,{rows:kop.assembly,onChange:(i,v)=>updateRow("assembly",i,v)}),yanmarConditionEditor("after"),
 React.createElement("div",{style:{overflowX:"auto",marginTop:20}},React.createElement("h3",null,"AFTER — Completed Work Matrix"),React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"after",kopKlantData.after),heads:koppen,phase:"after",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"after",kopKlantData.after);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,after:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))),
- activePage!==3&&React.createElement(CylinderInspectionPartSuggestions,{parts:kopKlantData.before?.parts,model:activeWerkorder.motortype}),
+ activePage!==3&&React.createElement(CylinderInspectionPartSuggestions,{parts:kopKlantData.before?.parts,model:cylinderHeadPartsType(activeWerkorder.motortype,kopKlantData.partsCatalogueModel).chosen||activeWerkorder.motortype}),
  React.createElement(CylinderHeadPartsCatalogue,{
   model:activeWerkorder.motortype,
   selectedModel:kopKlantData.partsCatalogueModel,
-  onSelect:(mode==="monteur"&&!["open","teruggestuurd"].includes(activeWerkorder.status))?undefined:partsCatalogueModel=>updateKopCustomer({...kopKlantData,partsCatalogueModel}),
+  selectedSpec:kopKlantData.partsCatalogueSpec,
+  onSelect:(mode==="monteur"&&!["open","teruggestuurd"].includes(activeWerkorder.status))?undefined:(partsCatalogueModel,partsCatalogueSpec)=>updateKopCustomer({...kopKlantData,partsCatalogueModel,partsCatalogueSpec}),
   key:activePage===3?"after":"before",
   phase:activePage===3?"after":"before",
   parts:kopKlantData[activePage===3?"after":"before"]?.parts,
