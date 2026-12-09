@@ -644,9 +644,17 @@ const YANMAR_EXHAUST_POCKET_PROFILES = [
  {id:"m200-t220-150673",label:"M200 / T220 — 150673 series",aTolerance:.019,bTolerance:.019,variants:[["Standard",73,85,"150673-11093"],["+0.5 mm oversize",73.5,85.5,"150673-11200"],["+1.0 mm oversize",74,86,"150673-11210"]]}
 ];
 function yanmarPocketProfileOptions(model){
- if(isYanmar6N21ALDV(model))return [];
+ return isYanmar6N21ALDV(model)?[]:yanmarExhaustSeatCatalogue(model,false);
+}
+function yanmarExhaustSeatCatalogue(model,includeFamilyVariants=true){
  const key=String(model||"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/^YANMAR/,"");
  const mappings=[[/^(?:6)?EY18(?:ALW)?$/,"ey18"],[/^(?:6)?EY22(?:LW)?$/,"ey22"],[/^(?:6|8)?EY26(?:L|LW)?$/,"ey26"],[/^(?:6|8)?EY33(?:L|LW)?$/,"ey33"],[/^(?:6)?N18(?:LEV)?$/,"n18"],[/^(?:6|8)?N21(?:ALGV|ALDV)?$/,"n21"],[/^(?:6)?N(?:250|260)(?:LUN)?$/,"n260"],[/^(?:(?:6)?N270|(?:6|8)?N280)(?:LEV)?$/,"n280"],[/^(?:6|8)?N330(?:LGV)?$/,"n330"],[/^T220$/,"m200-t220-150673"]];
+ if(includeFamilyVariants){
+  const ey=key.match(/^(?:6)?(EY18|EY22)(?:A?LW)?$/);
+  if(ey)return YANMAR_EXHAUST_POCKET_PROFILES.filter(p=>p.id===ey[1].toLowerCase());
+  if(/^(?:6|8)?N21(?:(?:A?L|A)(?:[DUSREG][VWNU])?)?$/.test(key))return YANMAR_EXHAUST_POCKET_PROFILES.filter(p=>p.id==="n21");
+  if(/^(?:6|8)?N330(?:L[A-Z]{0,2})?$/.test(key))return YANMAR_EXHAUST_POCKET_PROFILES.filter(p=>p.id==="n330");
+ }
  if(/^M200(?:LEN)?$/.test(key))return YANMAR_EXHAUST_POCKET_PROFILES.filter(p=>p.id.startsWith("m200"));
  const id=mappings.find(([pattern])=>pattern.test(key))?.[1];
  return id?YANMAR_EXHAUST_POCKET_PROFILES.filter(p=>p.id===id):[];
@@ -1416,17 +1424,34 @@ function setN21CatalogueQuantity(parts,entry,qty,phase){
  const source="0CH10-M31801EN · fig. 21 · kolom A · pos. "+ref;
  return [...parts,newKopPart({partNo,description,category,qty,catalogueRef:String(ref),action:phase==="after"?"RENEWED":"PROPOSED",remark:source+(note?" · "+note:"")})];
 }
+function CylinderInspectionPartSuggestions({parts=[],model}){
+ const suggestions=parts.filter(part=>part.inspectionSuggested);
+ const profiles=yanmarExhaustSeatCatalogue(model);
+ if(!suggestions.length&&!profiles.length)return null;
+ return React.createElement("section",{style:{margin:"14px 0",padding:12,border:"1px solid #cbd6de",borderRadius:6}},
+  suggestions.length>0&&React.createElement(React.Fragment,null,
+   React.createElement("h3",{style:{margin:"0 0 7px",fontSize:15}},"Voorgesteld vanuit inspectie"),
+   React.createElement("ul",{style:{marginTop:4,fontSize:12}},...suggestions.map(part=>React.createElement("li",{key:part.id},
+    "Kop "+part.headNo+" · "+part.position+" · "+part.description+(part.partNo?" · "+part.partNo:part.inspectionPartReference?" · Yanmar-referentie "+part.inspectionPartReference+" · uitvoering controleren":" · OEM-nummer controleren")
+   )))
+  ),
+  profiles.length>0&&React.createElement("details",null,
+   React.createElement("summary",{style:{cursor:"pointer",fontWeight:600}},"Yanmar OEM-referenties voor uitlaatzittingen"),
+   React.createElement("p",{style:{fontSize:12}},"Service News 08-2-G-10-013-L rev. 3 · tabel 1. Controleer voor bestelling de zittingserie en de gemonteerde uitvoering."),
+   ...profiles.map(profile=>React.createElement("div",{key:profile.id},
+    React.createElement("strong",null,profile.label),
+    React.createElement("ul",{style:{fontSize:12}},...profile.variants.map(([size,,,partNo])=>React.createElement("li",{key:partNo},size+" · "+partNo)))
+   ))
+  )
+ );
+}
+
 function N21ALDVCylinderHeadCatalogue({parts=[],phase="before",onChange}){
  const cell={padding:"5px 8px",textAlign:"left",borderBottom:"1px solid #dfe4e8"};
  return React.createElement("section",{style:{margin:"14px 0",padding:12,border:"1px solid #cbd6de",borderRadius:6}},
   React.createElement("h3",{style:{margin:"0 0 8px",fontSize:15}},"Standaardonderdelen 6N21AL-DV — cilinderkop"),
   React.createElement("p",{style:{fontSize:12}},phase==="after"?"Vul per onderdeel het aantal in dat is vervangen.":"Vul per onderdeel het benodigde aantal in."),
-  phase==="before"&&parts.some(part=>part.inspectionSuggested)&&React.createElement("section",{style:{margin:"8px 0 14px"}},
-   React.createElement("h4",{style:{margin:"0 0 5px"}},"Voorgesteld vanuit inspectie"),
-   React.createElement("ul",{style:{marginTop:4,fontSize:12}},...parts.filter(part=>part.inspectionSuggested).map(part=>React.createElement("li",{key:part.id},
-    "Kop "+part.headNo+" · "+part.position+" · "+part.description+(part.partNo?" · "+part.partNo:part.inspectionPartReference?" · 6/8N21-referentie "+part.inspectionPartReference+" · uitvoering controleren":" · OEM-nummer controleren")
-   )))
-  ),
+
   React.createElement("p",{style:{fontSize:12}},"Yanmar 0CH10-M31801EN · figuur 21 · kolom A · PDF-pagina 30–32. Controleer de figuurpositie en eventuele revisieregel op het motornummer."),
   React.createElement("div",{style:{overflowX:"auto"}},
    React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12}},
@@ -1519,10 +1544,10 @@ function mergeSuggestedKopParts(existing,suggested){
   return out;
 }
 
-function syncN21InspectionParts(phaseData,koppen){
+function syncCylinderInspectionParts(phaseData,koppen,model){
  const parts=Array.isArray(phaseData.parts)?phaseData.parts:[];
  const required=[];
- const n21ExhaustReference={"0.5":"147673-11180","1.0":"147673-11190"};
+ const profiles=yanmarExhaustSeatCatalogue(model);
  for(const [section,category] of [["guides","Valve guide"],["seats","Valve seat"]]){
   for(const position of ["S1","S2","E1","E2"]){
    for(const [i,kop] of koppen.entries()){
@@ -1534,12 +1559,16 @@ function syncN21InspectionParts(phaseData,koppen){
     const inlet=position.startsWith("S");
     const label=section==="guides"?"Valve guide":inlet?"Inlet valve seat":"Exhaust valve seat";
     const description=oversize?label+" — oversize +"+oversize[1]+" mm":label;
-    const partNo=section==="guides"?"147673-11160":"";
-    const reference=oversize&&!inlet?n21ExhaustReference[oversize[1]]:"";
-    const verification=section==="guides"?"0CH10-M31801EN · figure 21 · column A · pos. 25":"Confirm the fitted seat specification and OEM number.";
+    const partNo=section==="guides"&&isYanmar6N21ALDV(model)?"147673-11160":"";
+    const selectedSeries=kop.assembly?.[0]?.sourceMeasurements?.yanmar_pocket_series?.measured;
+    const matchedSeries=profiles.find(profile=>profile.id===selectedSeries);
+    const candidates=matchedSeries?[matchedSeries]:profiles;
+    const reference=oversize&&!inlet?candidates.flatMap(profile=>profile.variants
+     .filter(([size])=>size.startsWith("+"+oversize[1]+" mm")).map((variant)=>variant[3])).join(" / "):"";
+    const verification=partNo?"0CH10-M31801EN · figure 21 · column A · pos. 25":"Confirm the fitted component and OEM number.";
     required.push({
      id:"n21-inspection-"+section+"-"+headNo+"-"+position,headNo,position,category,qty:1,action:"PROPOSED",
-     partNo,description,remark:status+" · "+verification+(reference?" 6/8N21 family reference: "+reference+".":""),
+     partNo,description,remark:status+" · "+verification+(reference?" Yanmar Service News 08-2-G-10-013-L rev. 3, Table 1: "+reference+".":""),
      inspectionSuggested:true,inspectionOversize:oversize?.[1]||"",inspectionPartReference:reference||""
     });
    }
@@ -1610,7 +1639,7 @@ function makeKopCustomerPhase(koppen,phase,existing){
 function normaliseKopCustomerData(koppen,data,model){
   const src=data&&typeof data==="object"?data:{};
   const before=makeKopCustomerPhase(koppen,"before",src.before);
-  return {activePhase:src.activePhase==="after"?"after":"before",before:isYanmar6N21ALDV(model)?syncN21InspectionParts(before,koppen):before,after:makeKopCustomerPhase(koppen,"after",src.after)};
+  return {activePhase:src.activePhase==="after"?"after":"before",before:syncCylinderInspectionParts(before,koppen,model),after:makeKopCustomerPhase(koppen,"after",src.after)};
 }
 
 function kopOptions(section,phase){
@@ -2114,6 +2143,7 @@ function CylinderCustomerEditor(props){
         )
       ),
       React.createElement("div",{style:{fontSize:12,color:"#666",marginBottom:10}},"Suggest from matrix adds missing rows only. Existing part numbers, quantities and remarks are preserved."),
+      phase==="before"&&React.createElement(CylinderInspectionPartSuggestions,{parts,model:werkorder.motortype}),
       isYanmar6N21ALDV(werkorder.motortype)&&React.createElement(N21ALDVCylinderHeadCatalogue,{key:phase,parts,phase,onChange:saveParts}),
       React.createElement("div",{style:{overflowX:"auto"}},
         React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",minWidth:980,fontSize:12}},
@@ -3939,7 +3969,7 @@ function App() {
   }
 
   function updateKopCustomer(next){
-    if(isYanmar6N21ALDV(activeWerkorder.motortype)&&next.before)next={...next,before:syncN21InspectionParts(next.before,koppen)};
+    if(next.before)next={...next,before:syncCylinderInspectionParts(next.before,koppen,activeWerkorder.motortype)};
     setKopKlantData(next); const patch={cilinderkop_klantdata:next}; if(activeWerkorder.status==="goedgekeurd") patch.status="ter_controle"; debounce(async()=>{await sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify(patch),prefer:"return=minimal"});},"customer:"+activeWerkorder.id); setActiveWerkorder(p=>({...p,...patch})); }
   function setKopPhase(phase){ updateKopCustomer({...kopKlantData,activePhase:phase,[phase]:makeKopCustomerPhase(koppen,phase,kopKlantData?.[phase])}); }
   function updateKopCustomerCell(section,row,headIndex,value){ const phase=kopKlantData.activePhase||"before"; const p=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]); const arr=[...(p.matrix?.[section]?.[row]||[])]; arr[headIndex]=value; updateKopCustomer({...kopKlantData,[phase]:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}}); }
@@ -4762,6 +4792,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
  React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"before",kopKlantData.before),heads:koppen,phase:"before",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"before",kopKlantData.before);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,before:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))
  ),activePage===3&&React.createElement(React.Fragment,null,React.createElement("h2",{style:{fontSize:15}},"Assembly & Testing"),isMakM25&&sourceMeasurementFields("after"),detailedMeasurementFields("after"),!isMakM25&&sourceMeasurementFields("after"),React.createElement(ChecklistTable,{rows:kop.assembly,onChange:(i,v)=>updateRow("assembly",i,v)}),yanmarConditionEditor("after"),
 React.createElement("div",{style:{overflowX:"auto",marginTop:20}},React.createElement("h3",null,"AFTER — Completed Work Matrix"),React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"after",kopKlantData.after),heads:koppen,phase:"after",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"after",kopKlantData.after);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,after:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))),
+ activePage!==3&&React.createElement(CylinderInspectionPartSuggestions,{parts:kopKlantData.before?.parts,model:activeWerkorder.motortype}),
  isYanmar6N21ALDV(activeWerkorder.motortype)&&React.createElement(N21ALDVCylinderHeadCatalogue,{
   key:activePage===3?"after":"before",
   phase:activePage===3?"after":"before",
