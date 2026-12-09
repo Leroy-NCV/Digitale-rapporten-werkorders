@@ -1557,24 +1557,72 @@ const EY22_CYLINDER_HEAD_CATALOGUES = [
   assemblies:[]
  }
 ];
+const EY26_CYLINDER_HEAD_CATALOGUES = [
+ {
+  key:"ey26-l",models:["6EY26L"],book:"0CH10-M35801EN",fig:17,pages:"27–28",path:"./assets/yanmar-ey26-l-cilinderkop.svg",width:968,height:1176,
+  parts:[
+   [4,"151695-11080","Inlaatzitting","Valve seat",""],
+   [5,"151695-11090","Uitlaatzitting standaard","Valve seat",""],
+   [6,"151695-11890","O-ring zitting, positie 6","Seal",""],
+   [7,"151695-11880","O-ring zitting, positie 7","Seal",""],
+   ["9A","127610-11760","Pakking, positie 9A","Seal","Controleer de vervangingsregel in het onderdelenboek."],
+   ["9B","138613-11660","Dekselpakking","Seal","Controleer de vervangingsregel in het onderdelenboek."],
+   [16,"151695-11760","Pakking, positie 16","Seal",""],
+   [18,"151695-11110","Uitlaatklep","Valve",""],
+   [19,"151695-11120","Inlaatklep","Valve",""],
+   [20,"151695-11181","Klepgeleider","Valve guide",""],
+   [21,"151695-11480","Klepveer","Valve",""],
+   [22,"151695-11500","Klepbruggeleider","Valve guide",""],
+   [23,"151607-11580","Klepsteelafdichting uitlaat","Seal",""],
+   ["23A","151694-11591","Klepsteelafdichting inlaat","Seal",""],
+   [24,"151695-11601","Kleprotator","Valve rotator","Zie ook vervangingsregel 24-1."],
+   ["24-1","151694-11600","Kleprotator, revisieregel","Valve rotator","Controleer het motornummer."],
+   [26,"151695-11800","Pakking, positie 26","Seal",""]
+  ],
+  assemblies:[[1,"751692-11100","Complete cilinderkop. Zie ook de revisieregels 1-1 t/m 1-4."]]
+ },
+ {
+  key:"ey26-lw",models:["6EY26LW"],book:"0CH10-G36700",fig:18,pages:"25",path:"./assets/yanmar-ey26-lw-cilinderkop.svg",width:968,height:1176,
+  parts:[
+   [4,"151695-11950","Inlaatzitting","Valve seat",""],
+   [5,"151695-11090","Uitlaatzitting standaard","Valve seat",""],
+   [6,"151695-11890","O-ring zitting, positie 6","Seal",""],
+   [7,"151695-11880","O-ring zitting, positie 7","Seal",""],
+   [10,"127610-11760","Pakking, positie 10","Seal",""],
+   [11,"138613-11660","Dekselpakking","Seal",""],
+   [18,"151695-11760","Pakking, positie 18","Seal",""],
+   [20,"151695-11110","Uitlaatklep","Valve",""],
+   [21,"151695-11120","Inlaatklep","Valve",""],
+   [22,"151695-11181","Klepgeleider","Valve guide",""],
+   [23,"151695-11480","Klepveer","Valve",""],
+   [24,"151695-11500","Klepbruggeleider","Valve guide",""],
+   [25,"151607-11580","Klepsteelafdichting uitlaat","Seal",""],
+   [26,"151694-11591","Klepsteelafdichting inlaat","Seal",""],
+   [27,"151694-11600","Kleprotator","Valve rotator",""],
+   [29,"151695-11800","Pakking, positie 29","Seal",""]
+  ],
+  assemblies:[[1,"751695-11104","Complete cilinderkop. Controleer het motornummer."]]
+ }
+];
+
 function cylinderHeadPartsType(model,selectedModel){
  const exact=String(model||"").toUpperCase().replace(/^YANMAR\s*/,"").trim();
  const ey22=/^(?:6)?EY22(?:\(A\)LW(S)?|AW)?$/.test(exact)||EY22_CYLINDER_HEAD_CATALOGUES.some(item=>item.modelColumns[exact]);
  const ey18=isYanmarEY18(model)||/^6EY18\(A\)L(W|WS)?$/.test(exact)||EY18_CYLINDER_HEAD_CATALOGUES.some(item=>item.models.includes(exact));
- const models=ey22?[...new Set(EY22_CYLINDER_HEAD_CATALOGUES.flatMap(item=>Object.keys(item.modelColumns)))]:
-  ey18?EY18_CYLINDER_HEAD_CATALOGUES.flatMap(item=>item.models):[];
+ const ey26=/^(?:6)?EY26$/.test(exact)||EY26_CYLINDER_HEAD_CATALOGUES.some(item=>item.models.includes(exact));
+ const catalogues=ey22?EY22_CYLINDER_HEAD_CATALOGUES:ey18?EY18_CYLINDER_HEAD_CATALOGUES:ey26?EY26_CYLINDER_HEAD_CATALOGUES:[];
+ const models=[...new Set(catalogues.flatMap(item=>item.models||Object.keys(item.modelColumns)))];
  const available=exact.endsWith("EY22AW")?models.filter(type=>type.startsWith("6EY22AW-")):models;
  const fixed=available.includes(exact)?exact:"";
- return {available,fixed,chosen:fixed||(available.includes(selectedModel)?selectedModel:""),ey22};
+ return {available,fixed,chosen:fixed||(available.includes(selectedModel)?selectedModel:""),catalogues};
 }
 
 function CylinderHeadPartsCatalogue({model,selectedModel,onSelect,parts,phase,onChange}){
  if(isYanmar6N21ALDV(model))return React.createElement(CylinderHeadCatalogue,{catalogue:N21_CYLINDER_HEAD_CATALOGUE,parts,phase,onChange});
- const {available,fixed,chosen,ey22}=cylinderHeadPartsType(model,selectedModel);
+ const {available,fixed,chosen,catalogues}=cylinderHeadPartsType(model,selectedModel);
  if(!available.length)return null;
- const catalogue=ey22?EY22_CYLINDER_HEAD_CATALOGUES.find(item=>item.modelColumns[chosen]):
-  EY18_CYLINDER_HEAD_CATALOGUES.find(item=>item.models.includes(chosen));
- const title=ey22?chosen+" · HFO":chosen;
+ const catalogue=catalogues.find(item=>item.modelColumns?.[chosen]||item.models?.includes(chosen));
+ const title=catalogue?.modelColumns?chosen+" · HFO":chosen;
  return React.createElement(React.Fragment,null,
   !fixed&&onSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Cilinderkopuitvoering volgens typeplaatje ",
    React.createElement("select",{value:chosen,onChange:event=>onSelect(event.target.value)},
@@ -1584,7 +1632,7 @@ function CylinderHeadPartsCatalogue({model,selectedModel,onSelect,parts,phase,on
   ),
   catalogue&&React.createElement(CylinderHeadCatalogue,{
    key:catalogue.key+":"+chosen,
-   catalogue:{...catalogue,title,column:ey22?catalogue.modelColumns[chosen]:catalogue.models[0]===chosen?"A":"B"},parts,phase,onChange
+   catalogue:{...catalogue,title,column:catalogue.modelColumns?.[chosen]||(catalogue.models[0]===chosen?"A":"B")},parts,phase,onChange
   })
  );
 }
