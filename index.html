@@ -1451,9 +1451,16 @@ function N21ALDVCylinderHeadCatalogue({parts=[],phase="before",onChange}){
  return React.createElement("section",{style:{margin:"14px 0",padding:12,border:"1px solid #cbd6de",borderRadius:6}},
   React.createElement("h3",{style:{margin:"0 0 8px",fontSize:15}},"Standaardonderdelen 6N21AL-DV — cilinderkop"),
   React.createElement("p",{style:{fontSize:12}},phase==="after"?"Vul per onderdeel het aantal in dat is vervangen.":"Vul per onderdeel het benodigde aantal in."),
-
+  React.createElement("p",{style:{fontSize:12}},"Zoek het positienummer op de tekening en vergelijk het met de kolom Pos. in de lijst."),
   React.createElement("p",{style:{fontSize:12}},"Yanmar 0CH10-M31801EN · figuur 21 · kolom A · PDF-pagina 30–32. Controleer de figuurpositie en eventuele revisieregel op het motornummer."),
-  React.createElement("div",{style:{overflowX:"auto"}},
+  React.createElement("div",{style:{display:"flex",flexWrap:"wrap",alignItems:"flex-start",gap:16}},
+   React.createElement("figure",{style:{flex:"1 1 270px",minWidth:0,margin:0}},
+    React.createElement("a",{href:"./assets/yanmar-6n21al-dv-cilinderkop-fig21.svg",target:"_blank",rel:"noopener"},
+     React.createElement("img",{src:"./assets/yanmar-6n21al-dv-cilinderkop-fig21.svg",alt:"Yanmar 6N21AL-DV cilinderkop. Explosietekening met positienummers, figuur 21.",width:854,height:1134,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
+     React.createElement("span",{style:{display:"block",textAlign:"center",fontSize:12,marginTop:4}},"Vergroot figuur 21")
+    )
+   ),
+   React.createElement("div",{style:{flex:"2 1 430px",minWidth:0,overflowX:"auto"}},
    React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12}},
     React.createElement("thead",null,React.createElement("tr",null,...["Pos.","OEM-nummer","Onderdeel","Toepassing",phase==="after"?"Aantal vervangen":"Aantal nodig"].map((label,i)=>React.createElement("th",{key:i,style:cell},label)))),
     React.createElement("tbody",null,...N21ALDV_CYLINDER_HEAD_PARTS.map(entry=>{
@@ -1475,6 +1482,7 @@ function N21ALDVCylinderHeadCatalogue({parts=[],phase="before",onChange}){
       }):qty)
      );
     }))
+   )
    )
   ),
   React.createElement("details",{style:{marginTop:10}},
