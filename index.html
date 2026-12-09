@@ -1407,22 +1407,114 @@ const N21ALDV_CYLINDER_HEAD_ASSEMBLIES = [
  [2,"747674-11710-C","Nimonic-uitlaatkleppen, HFO"],
  [3,"747674-11720-C","Verchroomde uitlaatkleppen, MDO"]
 ];
-function n21CataloguePartIndex(parts,ref,partNo){
- const source="0CH10-M31801EN · fig. 21 · kolom A · pos. "+ref;
- return parts.findIndex(part=>part.partNo===partNo&&(part.catalogueRef===String(ref)||
+const EY18_CYLINDER_HEAD_CATALOGUES = [
+ {
+  key:"l",models:["6EY18L","6EY18AL"],book:"0CH10-G35901",fig:11,pages:"23–24",path:"./assets/yanmar-ey18-l-cilinderkop.svg",width:945,height:1359,
+  parts:[
+   [4,"146673-11701","Inlaatzitting","Valve seat",""],
+   [5,"146673-11090","Uitlaatzitting standaard","Valve seat",""],
+   [7,"146673-11810","O-ring uitlaatzitting","Seal",""],
+   [8,"146623-11651","Verstuiverhuls","Sleeve",""],
+   [17,"146673-11720","Inlaatklep","Valve",""],
+   [18,"146673-11170","Uitlaatklep","Valve",""],
+   [19,"146623-11170","Klepgeleider inlaat/uitlaat","Valve guide",""],
+   [20,"146670-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [21,"146670-11630","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [24,"145610-11121","Klepveer buiten","Valve",""],
+   [25,"145610-11131","Klepveer binnen","Valve",""],
+   [26,"146623-11560","Kleprotator","Valve rotator",""],
+   [32,"146673-11550","Klepbruggeleider","Valve guide",""],
+   [43,"146673-11602","Pakking cilinderkopuitlaat","Seal",""]
+  ],
+  assemblies:[[1,"746623-11100","Complete cilinderkop. Controleer het motornummer."]]
+ },
+ {
+  key:"lw",models:["6EY18LW","6EY18ALW"],book:"0CH10-M36601EN",fig:15,pages:"26–27",path:"./assets/yanmar-ey18-lw-cilinderkop.svg",width:867,height:1261,
+  parts:[
+   [4,"146621-11070","Inlaatzitting","Valve seat",""],
+   [5,"146673-11090","Uitlaatzitting standaard","Valve seat",""],
+   [7,"146673-11810","O-ring uitlaatzitting","Seal",""],
+   [8,"146621-11650","Verstuiverhuls","Sleeve",""],
+   [17,"146673-11720","Inlaatklep","Valve","Zie ook vervangingsregel 17-1."],
+   ["17-1","146673-11721","Inlaatklep, revisieregel","Valve","Controleer het motornummer."],
+   [18,"146673-11170","Uitlaatklep","Valve","Zie ook vervangingsregel 18-1."],
+   ["18-1","146673-11120","Uitlaatklep, revisieregel","Valve","Controleer het motornummer."],
+   [19,"146623-11170","Klepgeleider inlaat/uitlaat","Valve guide",""],
+   [20,"146670-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [21,"146670-11630","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   ["21-1","146670-11640","Klepsteelafdichting, revisieregel","Seal","Controleer het motornummer."],
+   [24,"145610-11121","Klepveer buiten","Valve",""],
+   [25,"145610-11131","Klepveer binnen","Valve",""],
+   [26,"146623-11560","Kleprotator","Valve rotator",""],
+   [32,"146673-11550","Klepbruggeleider","Valve guide",""],
+   [43,"146673-11602","Pakking cilinderkopuitlaat","Seal",""]
+  ],
+  assemblies:[["1A","746621-11100","Complete cilinderkop. Zie ook revisieregels 1A-1 t/m 1A-5."]]
+ },
+ {
+  key:"lws",models:["6EY18ALWS","6EY18LWS"],book:"0CH50-M00261EN",fig:30,pages:"40",path:"./assets/yanmar-ey18-lws-cilinderkop.svg",width:867,height:1278,
+  parts:[
+   [5,"146621-11070","Inlaatzitting","Valve seat",""],
+   [6,"146673-11090","Uitlaatzitting standaard","Valve seat",""],
+   [8,"146673-11810","O-ring uitlaatzitting","Seal",""],
+   [9,"146621-11650","Verstuiverhuls","Sleeve",""],
+   [18,"146673-11721","Inlaatklep","Valve",""],
+   [19,"146673-11120","Uitlaatklep","Valve",""],
+   [20,"146623-11170","Klepgeleider inlaat/uitlaat","Valve guide",""],
+   [21,"146670-11620","Klepsteelafdichting","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [22,"146670-11640","Klepsteelafdichting, tweede uitvoering","Seal","Vergelijk de figuurpositie met de gemonteerde afdichting."],
+   [25,"145610-11121","Klepveer buiten","Valve",""],
+   [26,"145610-11131","Klepveer binnen","Valve",""],
+   [27,"146623-11560","Kleprotator","Valve rotator",""],
+   [33,"146673-11550","Klepbruggeleider","Valve guide",""],
+   [44,"146673-11602","Pakking cilinderkopuitlaat","Seal",""]
+  ],
+  assemblies:[]
+ }
+];
+const N21_CYLINDER_HEAD_CATALOGUE={
+ key:"n21",title:"6N21AL-DV",book:"0CH10-M31801EN",fig:21,pages:"30–32",column:"A",
+ path:"./assets/yanmar-6n21al-dv-cilinderkop-fig21.svg",width:854,height:1134,
+ parts:N21ALDV_CYLINDER_HEAD_PARTS,assemblies:N21ALDV_CYLINDER_HEAD_ASSEMBLIES
+};
+function CylinderHeadPartsCatalogue({model,selectedModel,onSelect,parts,phase,onChange}){
+ if(isYanmar6N21ALDV(model))return React.createElement(CylinderHeadCatalogue,{catalogue:N21_CYLINDER_HEAD_CATALOGUE,parts,phase,onChange});
+ const exactModel=String(model||"").toUpperCase().replace(/^YANMAR\s*/,"").trim();
+ const available=EY18_CYLINDER_HEAD_CATALOGUES.flatMap(catalogue=>catalogue.models);
+ const fixed=available.includes(exactModel)?exactModel:"";
+ if(!fixed&&!isYanmarEY18(model)&&!/^6EY18\(A\)L(W|WS)?$/.test(exactModel))return null;
+ const chosen=fixed||selectedModel;
+ const catalogue=EY18_CYLINDER_HEAD_CATALOGUES.find(item=>item.models.includes(chosen));
+ return React.createElement(React.Fragment,null,
+  !fixed&&onSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Cilinderkopuitvoering volgens typeplaatje ",
+   React.createElement("select",{value:catalogue?chosen:"",onChange:event=>onSelect(event.target.value)},
+    React.createElement("option",{value:""},"Kies de volledige EY18-uitvoering"),
+    ...available.map(type=>React.createElement("option",{key:type,value:type},type))
+   )
+  ),
+  catalogue&&React.createElement(CylinderHeadCatalogue,{
+   key:chosen,catalogue:{...catalogue,title:chosen,column:catalogue.models[0]===chosen?"A":"B"},parts,phase,onChange
+  })
+ );
+}
+
+function cataloguePartIndex(parts,ref,partNo,catalogue){
+ const source=catalogue.book+" · fig. "+catalogue.fig+" · kolom "+catalogue.column+" · pos. "+ref;
+ return parts.findIndex(part=>part.partNo===partNo&&((part.catalogueCode===catalogue.key||
+  (!part.catalogueCode&&catalogue.key==="n21"))&&part.catalogueRef===String(ref)||
   ((!part.headNo&&!part.position)&&(part.remark===source||part.remark?.startsWith(source+" · ")))));
 }
-function setN21CatalogueQuantity(parts,entry,qty,phase){
+function setCatalogueQuantity(parts,entry,qty,phase,catalogue){
  if(!Number.isSafeInteger(qty)||qty<0)return parts;
  const [ref,partNo,description,category,note]=entry;
- const index=n21CataloguePartIndex(parts,ref,partNo);
+ const index=cataloguePartIndex(parts,ref,partNo,catalogue);
  if(index>=0){
   if(Number(parts[index].qty)===qty)return parts;
   return qty===0?parts.filter((_,i)=>i!==index):parts.map((part,i)=>i===index?{...part,qty}:part);
  }
  if(qty===0)return parts;
- const source="0CH10-M31801EN · fig. 21 · kolom A · pos. "+ref;
- return [...parts,newKopPart({partNo,description,category,qty,catalogueRef:String(ref),action:phase==="after"?"RENEWED":"PROPOSED",remark:source+(note?" · "+note:"")})];
+ const source=catalogue.book+" · fig. "+catalogue.fig+" · kolom "+catalogue.column+" · pos. "+ref;
+ return [...parts,newKopPart({partNo,description,category,qty,catalogueRef:String(ref),catalogueCode:catalogue.key,action:phase==="after"?"RENEWED":"PROPOSED",remark:source+(note?" · "+note:"")})];
 }
 function CylinderInspectionPartSuggestions({parts=[],model}){
  const suggestions=parts.filter(part=>part.inspectionSuggested);
@@ -1446,26 +1538,26 @@ function CylinderInspectionPartSuggestions({parts=[],model}){
  );
 }
 
-function N21ALDVCylinderHeadCatalogue({parts=[],phase="before",onChange}){
+function CylinderHeadCatalogue({catalogue,parts=[],phase="before",onChange}){
  const cell={padding:"5px 8px",textAlign:"left",borderBottom:"1px solid #dfe4e8"};
  return React.createElement("section",{style:{margin:"14px 0",padding:12,border:"1px solid #cbd6de",borderRadius:6}},
-  React.createElement("h3",{style:{margin:"0 0 8px",fontSize:15}},"Standaardonderdelen 6N21AL-DV — cilinderkop"),
+  React.createElement("h3",{style:{margin:"0 0 8px",fontSize:15}},"Standaardonderdelen "+catalogue.title+" — cilinderkop"),
   React.createElement("p",{style:{fontSize:12}},phase==="after"?"Vul per onderdeel het aantal in dat is vervangen.":"Vul per onderdeel het benodigde aantal in."),
   React.createElement("p",{style:{fontSize:12}},"Zoek het positienummer op de tekening en vergelijk het met de kolom Pos. in de lijst."),
-  React.createElement("p",{style:{fontSize:12}},"Yanmar 0CH10-M31801EN · figuur 21 · kolom A · PDF-pagina 30–32. Controleer de figuurpositie en eventuele revisieregel op het motornummer."),
+  React.createElement("p",{style:{fontSize:12}},"Yanmar "+catalogue.book+" · figuur "+catalogue.fig+" · kolom "+catalogue.column+" · PDF-pagina "+catalogue.pages+". Controleer de figuurpositie en eventuele revisieregel op het motornummer."),
   React.createElement("div",{style:{display:"flex",flexWrap:"wrap",alignItems:"flex-start",gap:16}},
    React.createElement("figure",{style:{flex:"1 1 270px",minWidth:0,margin:0}},
-    React.createElement("a",{href:"./assets/yanmar-6n21al-dv-cilinderkop-fig21.svg",target:"_blank",rel:"noopener"},
-     React.createElement("img",{src:"./assets/yanmar-6n21al-dv-cilinderkop-fig21.svg",alt:"Yanmar 6N21AL-DV cilinderkop. Explosietekening met positienummers, figuur 21.",width:854,height:1134,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
-     React.createElement("span",{style:{display:"block",textAlign:"center",fontSize:12,marginTop:4}},"Vergroot figuur 21")
+    React.createElement("a",{href:catalogue.path,target:"_blank",rel:"noopener"},
+     React.createElement("img",{src:catalogue.path,alt:"Yanmar "+catalogue.title+" cilinderkop. Explosietekening met positienummers, figuur "+catalogue.fig+".",width:catalogue.width,height:catalogue.height,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
+     React.createElement("span",{style:{display:"block",textAlign:"center",fontSize:12,marginTop:4}},"Vergroot figuur "+catalogue.fig)
     )
    ),
    React.createElement("div",{style:{flex:"2 1 430px",minWidth:0,overflowX:"auto"}},
    React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12}},
     React.createElement("thead",null,React.createElement("tr",null,...["Pos.","OEM-nummer","Onderdeel","Toepassing",phase==="after"?"Aantal vervangen":"Aantal nodig"].map((label,i)=>React.createElement("th",{key:i,style:cell},label)))),
-    React.createElement("tbody",null,...N21ALDV_CYLINDER_HEAD_PARTS.map(entry=>{
+    React.createElement("tbody",null,...catalogue.parts.map(entry=>{
      const [ref,partNo,description,,note]=entry;
-     const qty=parts[n21CataloguePartIndex(parts,ref,partNo)]?.qty||"";
+     const qty=parts[cataloguePartIndex(parts,ref,partNo,catalogue)]?.qty||"";
      return React.createElement("tr",{key:ref},
       ...[ref,partNo,description,note].map((value,i)=>React.createElement("td",{key:i,style:cell},value)),
       React.createElement("td",{style:cell},onChange?React.createElement("input",{
@@ -1475,7 +1567,7 @@ function N21ALDVCylinderHeadCatalogue({parts=[],phase="before",onChange}){
         const input=event.currentTarget;
         const value=Number(input.value);
         if(input.validity.badInput||!input.validity.valid||!Number.isSafeInteger(value)){input.value=qty;return;}
-        const updated=setN21CatalogueQuantity(parts,entry,value,phase);
+        const updated=setCatalogueQuantity(parts,entry,value,phase,catalogue);
         if(updated!==parts)onChange(updated);
        },
        onKeyDown:event=>{if(event.key==="Enter"){event.preventDefault();event.currentTarget.blur();}}
@@ -1485,10 +1577,10 @@ function N21ALDVCylinderHeadCatalogue({parts=[],phase="before",onChange}){
    )
    )
   ),
-  React.createElement("details",{style:{marginTop:10}},
+  catalogue.assemblies.length>0&&React.createElement("details",{style:{marginTop:10}},
    React.createElement("summary",null,"Complete cilinderkoppen"),
-   React.createElement("p",{style:{fontSize:12}},"Controleer de uitvoering, revisie en het motornummer op PDF-pagina 30."),
-   React.createElement("ul",{style:{fontSize:12}},...N21ALDV_CYLINDER_HEAD_ASSEMBLIES.map(([ref,partNo,note])=>React.createElement("li",{key:ref},"Pos. "+ref+" · "+partNo+" · "+note)))
+   React.createElement("p",{style:{fontSize:12}},"Controleer de uitvoering, revisie en het motornummer in het onderdelenboek."),
+   React.createElement("ul",{style:{fontSize:12}},...catalogue.assemblies.map(([ref,partNo,note])=>React.createElement("li",{key:ref},"Pos. "+ref+" · "+partNo+" · "+note)))
   )
  );
 }
@@ -1647,7 +1739,7 @@ function makeKopCustomerPhase(koppen,phase,existing){
 function normaliseKopCustomerData(koppen,data,model){
   const src=data&&typeof data==="object"?data:{};
   const before=makeKopCustomerPhase(koppen,"before",src.before);
-  return {activePhase:src.activePhase==="after"?"after":"before",before:syncCylinderInspectionParts(before,koppen,model),after:makeKopCustomerPhase(koppen,"after",src.after)};
+  return {partsCatalogueModel:src.partsCatalogueModel||"",activePhase:src.activePhase==="after"?"after":"before",before:syncCylinderInspectionParts(before,koppen,model),after:makeKopCustomerPhase(koppen,"after",src.after)};
 }
 
 function kopOptions(section,phase){
@@ -2152,7 +2244,8 @@ function CylinderCustomerEditor(props){
       ),
       React.createElement("div",{style:{fontSize:12,color:"#666",marginBottom:10}},"Suggest from matrix adds missing rows only. Existing part numbers, quantities and remarks are preserved."),
       phase==="before"&&React.createElement(CylinderInspectionPartSuggestions,{parts,model:werkorder.motortype}),
-      isYanmar6N21ALDV(werkorder.motortype)&&React.createElement(N21ALDVCylinderHeadCatalogue,{key:phase,parts,phase,onChange:saveParts}),
+      React.createElement(CylinderHeadPartsCatalogue,{key:phase,model:werkorder.motortype,selectedModel:kopKlantData.partsCatalogueModel,
+       onSelect:partsCatalogueModel=>updateKopCustomer({...kopKlantData,partsCatalogueModel}),parts,phase,onChange:saveParts}),
       React.createElement("div",{style:{overflowX:"auto"}},
         React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",minWidth:980,fontSize:12}},
           React.createElement("thead",null,React.createElement("tr",null,
@@ -4801,7 +4894,10 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
  ),activePage===3&&React.createElement(React.Fragment,null,React.createElement("h2",{style:{fontSize:15}},"Assembly & Testing"),isMakM25&&sourceMeasurementFields("after"),detailedMeasurementFields("after"),!isMakM25&&sourceMeasurementFields("after"),React.createElement(ChecklistTable,{rows:kop.assembly,onChange:(i,v)=>updateRow("assembly",i,v)}),yanmarConditionEditor("after"),
 React.createElement("div",{style:{overflowX:"auto",marginTop:20}},React.createElement("h3",null,"AFTER — Completed Work Matrix"),React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"after",kopKlantData.after),heads:koppen,phase:"after",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"after",kopKlantData.after);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,after:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))),
  activePage!==3&&React.createElement(CylinderInspectionPartSuggestions,{parts:kopKlantData.before?.parts,model:activeWerkorder.motortype}),
- isYanmar6N21ALDV(activeWerkorder.motortype)&&React.createElement(N21ALDVCylinderHeadCatalogue,{
+ React.createElement(CylinderHeadPartsCatalogue,{
+  model:activeWerkorder.motortype,
+  selectedModel:kopKlantData.partsCatalogueModel,
+  onSelect:(mode==="monteur"&&!["open","teruggestuurd"].includes(activeWerkorder.status))?undefined:partsCatalogueModel=>updateKopCustomer({...kopKlantData,partsCatalogueModel}),
   key:activePage===3?"after":"before",
   phase:activePage===3?"after":"before",
   parts:kopKlantData[activePage===3?"after":"before"]?.parts,
