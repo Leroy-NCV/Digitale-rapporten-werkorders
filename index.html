@@ -1421,6 +1421,12 @@ function N21ALDVCylinderHeadCatalogue({parts=[],phase="before",onChange}){
  return React.createElement("section",{style:{margin:"14px 0",padding:12,border:"1px solid #cbd6de",borderRadius:6}},
   React.createElement("h3",{style:{margin:"0 0 8px",fontSize:15}},"Standaardonderdelen 6N21AL-DV — cilinderkop"),
   React.createElement("p",{style:{fontSize:12}},phase==="after"?"Vul per onderdeel het aantal in dat is vervangen.":"Vul per onderdeel het benodigde aantal in."),
+  phase==="before"&&parts.some(part=>part.inspectionSuggested)&&React.createElement("section",{style:{margin:"8px 0 14px"}},
+   React.createElement("h4",{style:{margin:"0 0 5px"}},"Voorgesteld vanuit inspectie"),
+   React.createElement("ul",{style:{marginTop:4,fontSize:12}},...parts.filter(part=>part.inspectionSuggested).map(part=>React.createElement("li",{key:part.id},
+    "Kop "+part.headNo+" · "+part.position+" · "+part.description+(part.partNo?" · "+part.partNo:part.inspectionPartReference?" · 6/8N21-referentie "+part.inspectionPartReference+" · uitvoering controleren":" · OEM-nummer controleren")
+   )))
+  ),
   React.createElement("p",{style:{fontSize:12}},"Yanmar 0CH10-M31801EN · figuur 21 · kolom A · PDF-pagina 30–32. Controleer de figuurpositie en eventuele revisieregel op het motornummer."),
   React.createElement("div",{style:{overflowX:"auto"}},
    React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12}},
@@ -1513,6 +1519,49 @@ function mergeSuggestedKopParts(existing,suggested){
   return out;
 }
 
+function syncN21InspectionParts(phaseData,koppen){
+ const parts=Array.isArray(phaseData.parts)?phaseData.parts:[];
+ const required=[];
+ const n21ExhaustReference={"0.5":"147673-11180","1.0":"147673-11190"};
+ for(const [section,category] of [["guides","Valve guide"],["seats","Valve seat"]]){
+  for(const position of ["S1","S2","E1","E2"]){
+   for(const [i,kop] of koppen.entries()){
+    if(kop.nummer==null)continue;
+    const status=String(phaseData.matrix?.[section]?.[position]?.[i]||"");
+    const oversize=section==="seats"?status.match(/^OS TO (0\.5|1\.0|2\.0|3\.0) mm$/i):null;
+    if(!oversize&&!status.startsWith("NOT OK"))continue;
+    const headNo=String(kop.nummer);
+    const inlet=position.startsWith("S");
+    const label=section==="guides"?"Valve guide":inlet?"Inlet valve seat":"Exhaust valve seat";
+    const description=oversize?label+" — oversize +"+oversize[1]+" mm":label;
+    const partNo=section==="guides"?"147673-11160":"";
+    const reference=oversize&&!inlet?n21ExhaustReference[oversize[1]]:"";
+    const verification=section==="guides"?"0CH10-M31801EN · figure 21 · column A · pos. 25":"Confirm the fitted seat specification and OEM number.";
+    required.push({
+     id:"n21-inspection-"+section+"-"+headNo+"-"+position,headNo,position,category,qty:1,action:"PROPOSED",
+     partNo,description,remark:status+" · "+verification+(reference?" 6/8N21 family reference: "+reference+".":""),
+     inspectionSuggested:true,inspectionOversize:oversize?.[1]||"",inspectionPartReference:reference||""
+    });
+   }
+  }
+ }
+ const samePosition=(part,suggestion)=>String(part.headNo)===suggestion.headNo&&
+  String(part.position).trim().toUpperCase()===suggestion.position&&part.category===suggestion.category;
+ const manual=parts.filter(part=>!part.inspectionSuggested);
+ const suggestions=required.filter(item=>!manual.some(part=>samePosition(part,item)&&
+  (part.inspectionOversize!=null?part.inspectionOversize===item.inspectionOversize
+   :item.inspectionOversize?String(part.description||"").toLowerCase()===item.description.toLowerCase()
+   :!String(part.description||"").includes(" — oversize "))));
+ const pending=new Map(suggestions.map(part=>[part.id,part]));
+ const updated=parts.flatMap(part=>{
+  if(!part.inspectionSuggested)return [part];
+  const replacement=pending.get(part.id);
+  pending.delete(part.id);
+  return replacement?[replacement]:[];
+ });
+ return {...phaseData,parts:[...updated,...pending.values()]};
+}
+
 function exportKopPartsExcel(werkorder,koppen,phaseData,phase){
   if(!window.XLSX){ alert("Could not load the Excel module. Please reload the page."); return; }
   const parts=Array.isArray(phaseData&&phaseData.parts)?phaseData.parts:[];
@@ -1558,9 +1607,10 @@ function makeKopCustomerPhase(koppen,phase,existing){
   return {matrix,actions:Object.assign({dyeCheck:"",pressureTest:"",painted:"",safetyValves:"",sealLips:""},existing&&existing.actions||{}),sections,parts:Array.isArray(existing&&existing.parts)?existing.parts:[],partsText:existing&&existing.partsText||"",photos:existing&&existing.photos&&typeof existing.photos==="object"?existing.photos:{},updatedAt:new Date().toISOString()};
 }
 
-function normaliseKopCustomerData(koppen,data){
+function normaliseKopCustomerData(koppen,data,model){
   const src=data&&typeof data==="object"?data:{};
-  return {activePhase:src.activePhase==="after"?"after":"before",before:makeKopCustomerPhase(koppen,"before",src.before),after:makeKopCustomerPhase(koppen,"after",src.after)};
+  const before=makeKopCustomerPhase(koppen,"before",src.before);
+  return {activePhase:src.activePhase==="after"?"after":"before",before:isYanmar6N21ALDV(model)?syncN21InspectionParts(before,koppen):before,after:makeKopCustomerPhase(koppen,"after",src.after)};
 }
 
 function kopOptions(section,phase){
@@ -1996,7 +2046,7 @@ function CylinderCustomerEditor(props){
   const parts=Array.isArray(p.parts)?p.parts:[];
   const saveParts=next=>updateKopCustomer({...kopKlantData,[phase]:{...p,parts:next}});
   const addPart=()=>saveParts([...parts,newKopPart({action:phase==="before"?"PROPOSED":"RENEWED"})]);
-  const updatePart=(index,key,value)=>saveParts(parts.map((part,i)=>i===index?{...part,[key]:key==="qty"?value:value}:part));
+  const updatePart=(index,key,value)=>saveParts(parts.map((part,i)=>i===index?{...part,[key]:value,...(part.inspectionSuggested?{inspectionSuggested:false}:{})}:part));
   const removePart=index=>saveParts(parts.filter((_,i)=>i!==index));
   const proposeParts=()=>saveParts(mergeSuggestedKopParts(parts,suggestedKopParts(koppen,p.matrix,phase)));
   const secLabels={landing:"Landing",findings:"Findings",penetrant:"Penetrant test",landingSurfaces:"Landing surfaces",valves:"Suction- and exhaust valves",seats:"Suction- and exhaust valve seats",cwConnection:"Cylinder head CW connection (flange)",guides:"Suction- and exhaust valve guides",rotators:"Valve rotators"};
@@ -2082,7 +2132,7 @@ function CylinderCustomerEditor(props){
                   React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("input",{value:part.partNo||"",onChange:e=>updatePart(i,"partNo",e.target.value),placeholder:"Part no.",style:{...inputStyle,width:130}})),
                   React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("input",{value:part.description||"",onChange:e=>updatePart(i,"description",e.target.value),style:{...inputStyle,width:180}})),
                   React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("input",{value:part.remark||"",onChange:e=>updatePart(i,"remark",e.target.value),style:{...inputStyle,width:220}})),
-                  React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},btn("×",()=>removePart(i),{padding:"5px 9px",color:"#a22"}))
+                  React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},!part.inspectionSuggested&&btn("×",()=>removePart(i),{padding:"5px 9px",color:"#a22"}))
                 ))
             )
           )
@@ -3179,7 +3229,7 @@ function MonteurVoortgangRapport({snapshot,phase,pistonTemplates,rodTemplates,ge
  if(!rows.length)return React.createElement("p",null,"Er zijn nog geen rapportgegevens opgeslagen.");
  if(isCilinderkopKlustype(code)){
   const koppen=rows.map(row=>restoreCylinderHeadLimits(rowToKop(row),order.motortype));
-  const data=normaliseKopCustomerData(koppen,order.cilinderkop_klantdata);
+  const data=normaliseKopCustomerData(koppen,order.cilinderkop_klantdata,order.motortype);
   return React.createElement(CustomerCylinderHeadReport,{werkorder:order,koppen,data:{...data,activePhase:phase}});
  }
  if(isZuigerKlustype(code)){
@@ -3715,7 +3765,7 @@ function App() {
         const rows=await sb(`cilinderkop_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         const loadedKoppen=(rows||[]).map(row=>restoreCylinderHeadLimits(rowToKop(row),opened.motortype));
         setKoppen(loadedKoppen);
-        setKopKlantData(normaliseKopCustomerData(loadedKoppen,wo.cilinderkop_klantdata||{}));
+        setKopKlantData(normaliseKopCustomerData(loadedKoppen,wo.cilinderkop_klantdata||{},wo.motortype));
       }else if(isZuigerKlustype(wo.klustype)){
         let rows=await sb(`zuiger_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         if(!rows || !rows.length){
@@ -3888,7 +3938,9 @@ function App() {
     await window.html2pdf().set({margin:[5,5,5,5],filename:`${order}_${type}.pdf`,image:{type:"jpeg",quality:.98},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"},pagebreak:{mode:["css","legacy"]}}).from(el).save();
   }
 
-  function updateKopCustomer(next){ setKopKlantData(next); const patch={cilinderkop_klantdata:next}; if(activeWerkorder.status==="goedgekeurd") patch.status="ter_controle"; debounce(async()=>{await sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify(patch),prefer:"return=minimal"});},"customer:"+activeWerkorder.id); setActiveWerkorder(p=>({...p,...patch})); }
+  function updateKopCustomer(next){
+    if(isYanmar6N21ALDV(activeWerkorder.motortype)&&next.before)next={...next,before:syncN21InspectionParts(next.before,koppen)};
+    setKopKlantData(next); const patch={cilinderkop_klantdata:next}; if(activeWerkorder.status==="goedgekeurd") patch.status="ter_controle"; debounce(async()=>{await sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify(patch),prefer:"return=minimal"});},"customer:"+activeWerkorder.id); setActiveWerkorder(p=>({...p,...patch})); }
   function setKopPhase(phase){ updateKopCustomer({...kopKlantData,activePhase:phase,[phase]:makeKopCustomerPhase(koppen,phase,kopKlantData?.[phase])}); }
   function updateKopCustomerCell(section,row,headIndex,value){ const phase=kopKlantData.activePhase||"before"; const p=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]); const arr=[...(p.matrix?.[section]?.[row]||[])]; arr[headIndex]=value; updateKopCustomer({...kopKlantData,[phase]:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}}); }
   async function addKopInspectionPhoto(phase,section,file){
