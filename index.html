@@ -1834,13 +1834,19 @@ function cylinderHeadPartsType(model,selectedModel){
  return {available,fixed,chosen:fixed||(available.includes(selectedModel)?selectedModel:""),catalogues,ey22};
 }
 
-function CylinderHeadPartsCatalogue({model,selectedModel,selectedVariant,onSelect,onVariantSelect,parts,phase,onChange}){
- if(isYanmar6N21ALDV(model))return React.createElement(CylinderHeadCatalogue,{catalogue:N21_CYLINDER_HEAD_CATALOGUE,parts,phase,onChange});
+function selectedCylinderHeadCatalogue(model,selectedModel,selectedVariant){
+ if(isYanmar6N21ALDV(model))return {available:[model],fixed:model,chosen:model,matches:[],catalogue:N21_CYLINDER_HEAD_CATALOGUE};
  const {available,fixed,chosen,catalogues,ey22}=cylinderHeadPartsType(model,selectedModel);
- if(!available.length)return null;
  const matches=catalogues.filter(item=>item.modelColumns?.[chosen]||item.models?.includes(chosen));
- const catalogue=matches.length===1?matches[0]:matches.find(item=>item.key===selectedVariant);
- const title=ey22||catalogue?.hfo?chosen+" · HFO":isYanmarEY33(chosen)?chosen+" kW":chosen;
+ const match=matches.length===1?matches[0]:matches.find(item=>item.key===selectedVariant);
+ const title=ey22||match?.hfo?chosen+" · HFO":isYanmarEY33(chosen)?chosen+" kW":chosen;
+ const catalogue=match?{...match,title,column:match.referenceOnly?"volgens onderdeelregel":match.modelColumns?.[chosen]||(match.models?.[0]===chosen?"A":"B")}:null;
+ return {available,fixed,chosen,matches,catalogue};
+}
+
+function CylinderHeadPartsCatalogue({model,selectedModel,selectedVariant,onSelect,onVariantSelect,parts,phase,onChange}){
+ const {available,fixed,chosen,matches,catalogue}=selectedCylinderHeadCatalogue(model,selectedModel,selectedVariant);
+ if(!available.length)return null;
  return React.createElement(React.Fragment,null,
   !fixed&&onSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Cilinderkopuitvoering volgens typeplaatje ",
    React.createElement("select",{value:chosen,onChange:event=>onSelect(event.target.value)},
@@ -1856,7 +1862,7 @@ function CylinderHeadPartsCatalogue({model,selectedModel,selectedVariant,onSelec
   ),
   catalogue&&React.createElement(CylinderHeadCatalogue,{
    key:catalogue.key+":"+chosen,
-   catalogue:{...catalogue,title,column:catalogue.referenceOnly?"volgens onderdeelregel":catalogue.modelColumns?.[chosen]||(catalogue.models[0]===chosen?"A":"B")},
+   catalogue,
    parts,phase,onChange:catalogue.referenceOnly?undefined:onChange
   })
  );
@@ -2056,10 +2062,65 @@ function syncCylinderInspectionParts(phaseData,koppen,model){
  return {...phaseData,parts:[...updated,...pending.values()]};
 }
 
-function exportKopPartsExcel(werkorder,phaseData,phase){
+let partsExcelLibrary;
+function loadPartsExcelLibrary(){
+  if(window.ExcelJS)return Promise.resolve(window.ExcelJS);
+  if(!partsExcelLibrary){
+    partsExcelLibrary=new Promise((resolve,reject)=>{
+      const script=document.createElement("script");
+      script.src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js";
+      script.onload=()=>window.ExcelJS?resolve(window.ExcelJS):reject(new Error("ExcelJS unavailable"));
+      script.onerror=()=>reject(new Error("ExcelJS unavailable"));
+      document.head.appendChild(script);
+    }).catch(error=>{partsExcelLibrary=null;throw error;});
+  }
+  return partsExcelLibrary;
+}
+async function downloadPartsExcelWithDrawing(filename,sheets,catalogue){
+  const [ExcelJS,image]=await Promise.all([
+    loadPartsExcelLibrary(),
+    new Promise((resolve,reject)=>{
+      const image=new Image();
+      image.onload=()=>resolve(image);
+      image.onerror=()=>reject(new Error("Parts catalogue drawing unavailable"));
+      image.src=catalogue.path;
+    })
+  ]);
+  const scale=Math.min(1,1400/image.naturalWidth,1800/image.naturalHeight);
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
+  canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
+  const context=canvas.getContext("2d");
+  context.fillStyle="#fff";
+  context.fillRect(0,0,canvas.width,canvas.height);
+  context.drawImage(image,0,0,canvas.width,canvas.height);
+
+  const workbook=new ExcelJS.Workbook();
+  for(const {name,rows,widths} of sheets){
+    const sheet=workbook.addWorksheet(name);
+    sheet.columns=Object.keys(rows[0]).map((header,i)=>({header,key:header,width:widths[i]}));
+    sheet.addRows(rows);
+  }
+  const drawing=workbook.addWorksheet("Tekening");
+  drawing.getCell("A1").value=catalogue.title+" — cilinderkop";
+  drawing.getCell("A1").font={bold:true,size:14};
+  drawing.getCell("A2").value=[catalogue.book,"Figuur "+catalogue.fig,"Kolom "+catalogue.column].join(" · ");
+  const imageId=workbook.addImage({base64:canvas.toDataURL("image/png"),extension:"png"});
+  const displayScale=Math.min(1,760/canvas.width);
+  drawing.addImage(imageId,{tl:{col:0,row:3},ext:{width:Math.round(canvas.width*displayScale),height:Math.round(canvas.height*displayScale)}});
+  const data=await workbook.xlsx.writeBuffer();
+  const url=URL.createObjectURL(new Blob([data],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}));
+  const link=document.createElement("a");
+  link.href=url;
+  link.download=filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+async function exportKopPartsExcel(werkorder,phaseData,phase,kopKlantData){
   const isYanmar=werkorder.klustype==="cilinderkop";
   if(isYanmar&&werkorder.status!=="goedgekeurd")return;
-  if(!window.XLSX){ alert("Could not load the Excel module. Please reload the page."); return; }
   const entries=Array.isArray(phaseData?.parts)?phaseData.parts:[];
   const parts=isYanmar?entries.filter(part=>Number(part.qty)>0&&[part.description,part.partNo].some(value=>String(value??"").trim())):entries;
   if(!parts.length){ alert("There are no parts in the list yet."); return; }
@@ -2085,15 +2146,30 @@ function exportKopPartsExcel(werkorder,phaseData,phase){
     if(!summaryMap[k]) summaryMap[k]={"Part no.":p.partNo||"","Description":p.description||p.category||"","Action":p.action||"","Qty":0};
     summaryMap[k]["Qty"]+=(Number(p.qty)||0);
   });
-  const wb=XLSX.utils.book_new();
-  const ws=XLSX.utils.json_to_sheet(detailRows);
-  ws["!cols"]=[{wch:15},{wch:24},{wch:12},{wch:18},{wch:9},{wch:14},{wch:18},{wch:12},{wch:12},{wch:8},{wch:16},{wch:28},{wch:34}];
-  XLSX.utils.book_append_sheet(wb,ws,"Parts");
-  const summary=XLSX.utils.json_to_sheet(Object.values(summaryMap));
-  summary["!cols"]=[{wch:16},{wch:32},{wch:14},{wch:10}];
-  XLSX.utils.book_append_sheet(wb,summary,"Summary");
+  const sheets=[
+    {name:"Parts",rows:detailRows,widths:[15,24,12,18,9,14,18,12,12,8,16,28,34]},
+    {name:"Summary",rows:Object.values(summaryMap),widths:[16,32,14,10]}
+  ];
   const order=(wop.order_nummer||"work_order").replace(/[^a-zA-Z0-9_-]/g,"_");
-  XLSX.writeFile(wb,order+"_cylinder_head_parts_"+phase+".xlsx");
+  const filename=order+"_cylinder_head_parts_"+phase+".xlsx";
+  const catalogue=isYanmar?selectedCylinderHeadCatalogue(werkorder.motortype,kopKlantData?.partsCatalogueModel,kopKlantData?.partsCatalogueVariant).catalogue:null;
+  if(catalogue?.path){
+    try{
+      await downloadPartsExcelWithDrawing(filename,sheets,catalogue);
+      return;
+    }catch(error){
+      console.warn("Parts drawing Excel export failed",error);
+      if(window.XLSX)alert("De tekening kon niet worden toegevoegd. Het Excel-bestand bevat wel de onderdelenlijst en de totalen.");
+    }
+  }
+  if(!window.XLSX){alert("Could not load the Excel module. Please reload the page.");return;}
+  const workbook=XLSX.utils.book_new();
+  for(const {name,rows,widths} of sheets){
+    const sheet=XLSX.utils.json_to_sheet(rows);
+    sheet["!cols"]=widths.map(wch=>({wch}));
+    XLSX.utils.book_append_sheet(workbook,sheet,name);
+  }
+  XLSX.writeFile(workbook,filename);
 }
 
 function makeKopCustomerPhase(koppen,phase,existing){
@@ -2608,7 +2684,7 @@ function CylinderCustomerEditor(props){
         React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8,flexWrap:"wrap"}},
           btn("Suggest from matrix",proposeParts),
           btn("+ Row",addPart),
-          (werkorder.klustype!=="cilinderkop"||canExportApprovedParts)&&btn("Excel export",()=>exportKopPartsExcel(werkorder,p,phase),{background:palette.accent,color:"#fff",border:"none"})
+          (werkorder.klustype!=="cilinderkop"||canExportApprovedParts)&&btn("Excel export",()=>exportKopPartsExcel(werkorder,p,phase,kopKlantData),{background:palette.accent,color:"#fff",border:"none"})
         )
       ),
       React.createElement("div",{style:{fontSize:12,color:"#666",marginBottom:10}},"Suggest from matrix adds missing rows only. Existing part numbers, quantities and remarks are preserved."),
@@ -5356,7 +5432,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
       React.createElement("strong",null,"Seat ring"),seatFields,
       React.createElement("strong",null,"Additional valve measurements (Q/R)"),valveFields,stemFields,guideFields
     );
-    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,pdfExports,React.createElement("div",{style:{display:"flex"}},React.createElement("div",{style:{width:190,background:"#fff",borderRight:`1px solid ${palette.line}`,padding:14}},React.createElement("b",{style:{fontSize:12}},"CYLINDER HEADS"),koppen.map((k,i)=>React.createElement("button",{key:i,onClick:()=>{setActiveKop(i);setActivePage(1)},style:{display:"flex",justifyContent:"space-between",width:"100%",padding:"9px 10px",marginTop:6,borderRadius:5,border:i===activeKop?`1px solid ${palette.accent}`:"1px solid transparent",background:i===activeKop?"#fbeee6":"transparent",cursor:"pointer"}},React.createElement("span",null,"Head ",k.nummer),countRejected(k)>0&&React.createElement("span",{style:{background:"#d9483a",color:"#fff",borderRadius:10,padding:"1px 6px",fontSize:10}},countRejected(k))))),React.createElement("div",{style:{flex:1,padding:20,maxWidth:900}},React.createElement("div",{style:{display:"flex",gap:6,marginBottom:14,alignItems:"center",flexWrap:"wrap"}},[[1,"BEFORE – Inspection & Measurements"],[3,"AFTER – Assembly & Testing"]].map(([p,label])=>btn(label,()=>setActivePage(p),{background:(p===1?activePage!==3:activePage===3)?palette.accent:"#fff",color:(p===1?activePage!==3:activePage===3)?"#fff":palette.ink,border:`1px solid ${(p===1?activePage!==3:activePage===3)?palette.accent:palette.line}`})),canDownloadCustomerReports&&btn(activePage===3&&assemblyReleased?"Download Assembly Report":"Download Inspection Report",()=>downloadKopPdf(activePage===3&&assemblyReleased?"after":"before")),canExportApprovedParts&&btn("Download onderdelenlijst "+(partsPhase==="before"?"VOOR":"NA")+" (Excel)",()=>exportKopPartsExcel(activeWerkorder,kopKlantData[partsPhase],partsPhase)),canManageCylinderReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Workshop Report",()=>setKopView("intern"),{background:palette.accent,color:"#fff",border:"none"}),btn("Customer Report",()=>setKopView("customer")))),false&&React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:14,marginBottom:12}},
+    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,pdfExports,React.createElement("div",{style:{display:"flex"}},React.createElement("div",{style:{width:190,background:"#fff",borderRight:`1px solid ${palette.line}`,padding:14}},React.createElement("b",{style:{fontSize:12}},"CYLINDER HEADS"),koppen.map((k,i)=>React.createElement("button",{key:i,onClick:()=>{setActiveKop(i);setActivePage(1)},style:{display:"flex",justifyContent:"space-between",width:"100%",padding:"9px 10px",marginTop:6,borderRadius:5,border:i===activeKop?`1px solid ${palette.accent}`:"1px solid transparent",background:i===activeKop?"#fbeee6":"transparent",cursor:"pointer"}},React.createElement("span",null,"Head ",k.nummer),countRejected(k)>0&&React.createElement("span",{style:{background:"#d9483a",color:"#fff",borderRadius:10,padding:"1px 6px",fontSize:10}},countRejected(k))))),React.createElement("div",{style:{flex:1,padding:20,maxWidth:900}},React.createElement("div",{style:{display:"flex",gap:6,marginBottom:14,alignItems:"center",flexWrap:"wrap"}},[[1,"BEFORE – Inspection & Measurements"],[3,"AFTER – Assembly & Testing"]].map(([p,label])=>btn(label,()=>setActivePage(p),{background:(p===1?activePage!==3:activePage===3)?palette.accent:"#fff",color:(p===1?activePage!==3:activePage===3)?"#fff":palette.ink,border:`1px solid ${(p===1?activePage!==3:activePage===3)?palette.accent:palette.line}`})),canDownloadCustomerReports&&btn(activePage===3&&assemblyReleased?"Download Assembly Report":"Download Inspection Report",()=>downloadKopPdf(activePage===3&&assemblyReleased?"after":"before")),canExportApprovedParts&&btn("Download onderdelenlijst "+(partsPhase==="before"?"VOOR":"NA")+" (Excel)",()=>exportKopPartsExcel(activeWerkorder,kopKlantData[partsPhase],partsPhase,kopKlantData)),canManageCylinderReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Workshop Report",()=>setKopView("intern"),{background:palette.accent,color:"#fff",border:"none"}),btn("Customer Report",()=>setKopView("customer")))),false&&React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:14,marginBottom:12}},
  React.createElement("strong",null,"AFTER release — customer approval and parts"),
  React.createElement("div",{style:{fontSize:12,color:"#555",margin:"6px 0 10px"}},"Both confirmations are required to release AFTER for each cylinder head."),
  ...[["customerApproved","Customer approval received"],["partsReceived","Required parts received"]].map(([key,label])=>React.createElement("label",{key,style:{display:"flex",gap:8,alignItems:"center",margin:"7px 0",fontSize:13}},
