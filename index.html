@@ -11,7 +11,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="./assets/yanmar-connecting-rod-catalogues.js?v=1"></script>
 <script src="./assets/yanmar-connecting-rod-catalogues-extra.js?v=1"></script>
-<script src="./assets/yanmar-connecting-rod-catalogues-series.js?v=1"></script>
+<script src="./assets/yanmar-connecting-rod-catalogues-series.js?v=2"></script>
 <style>
   html, body, #root { height: 100%; margin: 0; }
   body { font-family: Inter, system-ui, sans-serif; }
@@ -1924,12 +1924,13 @@ for(const [model,sourceModel] of Object.entries(ROD_8N21_SOURCE_MODELS)){
  const matching=YANMAR_ROD_CATALOGUES.get(sourceModel);
  if(matching?.length)YANMAR_ROD_CATALOGUES.set(model,matching.map(source=>({...source,title:model,sourceModel,key:source.key+"-"+model.toLowerCase()})));
 }
-const YANMAR_ROD_FAMILIES=["EY17","EY18","EY22","EY26","EY33","N165","N18","N21","N250","N260","N270","N280","N330","NY16","S165","M195","M200","M220","AYL"];
+const YANMAR_ROD_FAMILIES=["EY17","EY18","EY22","EY26","EY33","N165","N18","N21","N250","N260","N270","N280","N330","NY16","S165","M195","M200","M220","T210","T220","T240","T250","T260","AYL"];
 function isExcludedConnectingRodPart(part){
  const partNo=String(part.partNo||"").replace(/[^a-z0-9]/gi,"");
  const description=String(part.description||"").toLowerCase().replace(/[^a-z0-9]/g,"");
  const seriesBearing=/^(?:151605(?:2332[0-3]|236[56][0-3])|153605(?:2338[0-3]|236[01][0-3])|132654(?:2335[0-3]|236[01][0-2])|132659233(?:2[1-4]|5[1-4]|8[1-4])|130605(?:233[012]0|23400)|15262323350|152673233[0-2][01]|141616234[012]1|14764423[34][012]0)$/.test(partNo);
- return seriesBearing||/^(15169523380|15169423300|14667323380|14667323460|14667323470|15063323380|15063323370|15063323390|15063323400|13396023454|13396023464|13396023474|14767323650|14767323651|14767323652|14767323660|14767323670|74862023600|74862023610|74862023620|74069523600|74069523610|74069523620|13267323351|13267323400|13267323450|13396023450|13396023453|13396023463|13396023470|13396023473)$/.test(partNo)||
+ const tSeriesBearing=/^(?:13467[34](?:23600|23950|23960)|134683(?:23600|23950|23960)|150623(?:2360[01]|23700|23730|23760|2396[01]|2397[01])|151623(?:233[01]0|23600)|15162[46](?:23600|23950|23960)|151636(?:23600|23950|23960))$/.test(partNo);
+ return seriesBearing||tSeriesBearing||/^(15169523380|15169423300|14667323380|14667323460|14667323470|15063323380|15063323370|15063323390|15063323400|13396023454|13396023464|13396023474|14767323650|14767323651|14767323652|14767323660|14767323670|74862023600|74862023610|74862023620|74069523600|74069523610|74069523620|13267323351|13267323400|13267323450|13396023450|13396023453|13396023463|13396023470|13396023473)$/.test(partNo)||
    /crankpin(?:metal|bearing)|(?:bearing|metal)(?:assy|assembly|comp)?(?:crank(?:pin)?|connectingrod|rod)|(?:connectingrod|rod)(?:bigend)?(?:bearing|metal)|pinmetalcomp|bigendbearing|drijfstanglager|krukpenlager/.test(description);
 }
 function getConnectingRodPartsCatalogue(werkorder,report){
@@ -1940,8 +1941,10 @@ function getConnectingRodPartsCatalogue(werkorder,report){
  const model=compact.replace(/^(?=EY|N|AY)/,"6");
  const models=[...YANMAR_ROD_CATALOGUES.keys()];
  const exact=models.find(name=>name.replace(/-/g,"")===model);
- const narrowModel=model.match(/^6(N(?:165|260|270|280|330)|NY16)L(?:\(AE\))?$/)?.[1];
- const narrowPrefix=narrowModel?"6"+narrowModel+"L-":"";
+ const narrowMarineModel=model.match(/^6(N(?:165|260|270|280|330)|NY16)L(?:\(AE\))?$/)?.[1];
+ const narrowTModel=model.match(/^(T(?:210|220|240|250|260))L$/)?.[1];
+ const narrowModel=narrowMarineModel||narrowTModel;
+ const narrowPrefix=narrowMarineModel?"6"+narrowMarineModel+"L-":narrowTModel?narrowTModel+"L-":"";
  const family=narrowModel||YANMAR_ROD_FAMILIES.find(name=>[name,"6"+name,"8"+name].includes(model))||
    (model==="6EY22AW"?"EY22":!model?
      YANMAR_ROD_FAMILIES.find(name=>new RegExp("^yanmar_[68]?"+name.toLowerCase()+"$").test(template)):"");
