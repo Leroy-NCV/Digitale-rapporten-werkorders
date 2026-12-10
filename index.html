@@ -9,6 +9,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="./assets/yanmar-connecting-rod-catalogues.js?v=1"></script>
 <style>
   html, body, #root { height: 100%; margin: 0; }
   body { font-family: Inter, system-ui, sans-serif; }
@@ -1882,7 +1883,7 @@ const EY26_ROD_PARTS=[
 ];
 const EY26_ROD_CATALOGUES={
  "6EY26L":{
-   key:"6ey26l-rod-hfo",title:"6EY26L · HFO",book:"0CH10-M35801",fig:37,pages:"51",
+   key:"6ey26l-rod-hfo",title:"6EY26L",book:"0CH10-M35801",fig:37,pages:"51",
    path:"./assets/yanmar-6ey26l-hfo-drijfstang.svg",column:"A",width:439,height:740,assemblies:[],
    parts:[...EY26_ROD_PARTS,
      [31,"151695-23110","Zuigerpenbus","Piston pin bush","Controleer de revisieregel voor het motornummer."],
@@ -1890,24 +1891,44 @@ const EY26_ROD_CATALOGUES={
    ]
  },
  "6EY26LW":{
-   key:"6ey26lw-rod-hfo",title:"6EY26LW · HFO",book:"0CH10-G36700",fig:40,pages:"47",
+   key:"6ey26lw-rod-hfo",title:"6EY26LW",book:"0CH10-G36700",fig:40,pages:"47",
    path:"./assets/yanmar-6ey26lw-hfo-drijfstang.svg",column:"A",width:439,height:740,assemblies:[],
    parts:[...EY26_ROD_PARTS,[31,"151695-23111","Zuigerpenbus","Piston pin bush",""]]
  }
 };
+const YANMAR_ROD_CATALOGUES=new Map(Object.entries(EY26_ROD_CATALOGUES).map(([model,source])=>[model,{...source,family:"EY26"}]));
+for(const source of window.YANMAR_CONNECTING_ROD_CATALOGUES||[]){
+ for(const [model,column] of Object.entries(source.models)){
+  const parts=source.parts.filter((entry)=>!entry[5]||entry[5]===column);
+  YANMAR_ROD_CATALOGUES.set(model,{...source,title:model,column,key:source.key+"-"+model.toLowerCase(),parts});
+ }
+}
+const YANMAR_ROD_FAMILIES=["EY18","EY22","EY26","N165","N18","N21","AYL"];
 function isExcludedConnectingRodPart(part){
  const partNo=String(part.partNo||"").replace(/[^a-z0-9]/gi,"");
  const description=String(part.description||"").toLowerCase().replace(/[^a-z0-9]/g,"");
- return /^(15169523380|15169423300)$/.test(partNo)||
-   /crankpin(?:metal|bearing)|(?:bearing|metal)(?:assy|assembly)?(?:connectingrod|rod)|(?:connectingrod|rod)(?:bigend)?(?:bearing|metal)|bigendbearing|drijfstanglager/.test(description);
+ return /^(15169523380|15169423300|14667323380|14667323460|14667323470|15063323380|15063323370|15063323390|15063323400|13396023454|13396023464|13396023474|14767323650|14767323651|14767323652|14767323660|14767323670|74862023600|74862023610|74862023620)$/.test(partNo)||
+   /crankpin(?:metal|bearing)|(?:bearing|metal)(?:assy|assembly|comp)?(?:crank(?:pin)?|connectingrod|rod)|(?:connectingrod|rod)(?:bigend)?(?:bearing|metal)|pinmetalcomp|bigendbearing|drijfstanglager|krukpenlager/.test(description);
 }
 function getConnectingRodPartsCatalogue(werkorder,report){
- const model=String(werkorder.motortype||"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/^YANMAR/,"").replace(/HFO$/,"");
- const exact=EY26_ROD_CATALOGUES[model.startsWith("EY26")?"6"+model:model];
- if(exact)return {catalogue:exact,chooseModel:false};
- const hasEY26Template=["yanmar_ey26","yanmar_6ey26"].includes(werkorder.rapport_template_code);
- const chooseModel=/^(?:6)?EY26$/.test(model)||(!model&&hasEY26Template);
- return {chooseModel,catalogue:chooseModel?EY26_ROD_CATALOGUES[report?.data?.connectingRodPartsModel]||null:null};
+ const raw=String(werkorder.motortype||"").toUpperCase();
+ const compact=raw.replace(/[^A-Z0-9()]/g,"").replace(/^YANMAR/,"").replace(/(?:HFO|MDO)$/,"");
+ const template=String(werkorder.rapport_template_code||"");
+ const isYanmar=raw.includes("YANMAR")||template.startsWith("yanmar_");
+ const model=compact.replace(/^(?=EY|N|AY)/,"6");
+ const exact=YANMAR_ROD_CATALOGUES.get(model)||
+   [...YANMAR_ROD_CATALOGUES.values()].find(catalogue=>catalogue.title.replace(/-/g,"")===model);
+ if(exact)return {catalogue:exact,options:[],isYanmar:true};
+ const family=YANMAR_ROD_FAMILIES.find(name=>[name,"6"+name].includes(model))||
+   (model==="6N165L"?"N165":model==="6EY22AW"?"EY22":!model?
+     YANMAR_ROD_FAMILIES.find(name=>new RegExp("^yanmar_6?"+name.toLowerCase()+"$").test(template)):"");
+ const variants=model.includes("(A)")?[model.replace("(A)",""),model.replace("(A)","A")]:[];
+ const options=[...YANMAR_ROD_CATALOGUES.values()].filter(catalogue=>
+   variants.includes(catalogue.title.replace(/-/g,""))||
+   (catalogue.family===family&&(model!=="6EY22AW"||catalogue.title.startsWith("6EY22AW-")))
+ ).map(catalogue=>catalogue.title);
+ const selected=report?.data?.connectingRodPartsModel;
+ return {catalogue:options.includes(selected)?YANMAR_ROD_CATALOGUES.get(selected):null,options,isYanmar:isYanmar||options.length>0};
 }
 
 function cataloguePartIndex(parts,ref,partNo,catalogue){
@@ -1956,12 +1977,15 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
   React.createElement("h3",{style:{margin:"0 0 8px",fontSize:15}},(catalogue.referenceOnly?"Onderdelennaslag ":"Standaardonderdelen ")+catalogue.title+" — "+component),
   React.createElement("p",{style:{fontSize:12}},catalogue.referenceOnly?"Controleer vóór bestelling welke modelkolom, revisie en HFO-uitvoering van toepassing zijn.":phase==="after"?"Vul per onderdeel het aantal in dat is vervangen.":"Vul per onderdeel het benodigde aantal in."),
   React.createElement("p",{style:{fontSize:12}},"Zoek het positienummer op de tekening en vergelijk het met de kolom Pos. in de lijst."),
-  React.createElement("p",{style:{fontSize:12}},"Yanmar "+catalogue.book+" · figuur "+catalogue.fig+" · kolom "+catalogue.column+" · PDF-pagina "+catalogue.pages+". Controleer de figuurpositie en eventuele revisieregel op het motornummer."),
+  React.createElement("p",{style:{fontSize:12}},"Yanmar "+catalogue.book+" · figuur "+catalogue.fig+
+   (catalogue.column?" · kolom "+catalogue.column:"")+(catalogue.pages?" · PDF-pagina "+catalogue.pages:"")+
+   ". Controleer de figuurpositie en eventuele revisieregel op het motornummer.",
+   catalogue.source&&React.createElement(React.Fragment,null," ",React.createElement("a",{href:catalogue.source,target:"_blank",rel:"noopener"},"Open Yanmar-catalogus"))),
   React.createElement("div",{style:{display:"flex",flexWrap:"wrap",alignItems:"flex-start",gap:16}},
    React.createElement("figure",{style:{flex:"1 1 270px",minWidth:0,margin:0}},
-    React.createElement("a",{href:catalogue.path,target:"_blank",rel:"noopener"},
+    React.createElement("a",{href:catalogue.path,...(catalogue.path.startsWith("data:image/")?{download:"Yanmar-"+catalogue.key+"-figuur-"+catalogue.fig+".png"}:{target:"_blank",rel:"noopener"})},
      React.createElement("img",{src:catalogue.path,alt:"Yanmar "+catalogue.title+" — "+component+". Explosietekening met positienummers, figuur "+catalogue.fig+".",width:catalogue.width,height:catalogue.height,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
-     React.createElement("span",{style:{display:"block",textAlign:"center",fontSize:12,marginTop:4}},"Vergroot figuur "+catalogue.fig)
+     React.createElement("span",{style:{display:"block",textAlign:"center",fontSize:12,marginTop:4}},(catalogue.path.startsWith("data:image/")?"Download figuur ":"Vergroot figuur ")+catalogue.fig)
     )
    ),
    React.createElement("div",{style:{flex:"2 1 430px",minWidth:0,overflowX:"auto"}},
@@ -2145,7 +2169,7 @@ async function downloadPartsExcelWithDrawing(filename,sheets,catalogue,component
   const drawing=workbook.addWorksheet("Tekening");
   drawing.getCell("A1").value=catalogue.title+" — "+component;
   drawing.getCell("A1").font={bold:true,size:14};
-  drawing.getCell("A2").value=[catalogue.book,"Figuur "+catalogue.fig,"Kolom "+catalogue.column].join(" · ");
+  drawing.getCell("A2").value=[catalogue.book,"Figuur "+catalogue.fig,catalogue.column&&"Kolom "+catalogue.column].filter(Boolean).join(" · ");
   const imageId=workbook.addImage({base64:canvas.toDataURL("image/png"),extension:"png"});
   const displayScale=Math.min(1,760/canvas.width);
   drawing.addImage(imageId,{tl:{col:0,row:3},ext:{width:Math.round(canvas.width*displayScale),height:Math.round(canvas.height*displayScale)}});
@@ -5296,7 +5320,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
         ["Lubricant",info.lubricant],
         ["Hydraulic tightening",(info.hydraulic_tightening||[]).join(" · ")]
       ].filter(x=>x[1]);
-      const {catalogue:rodCatalogue,chooseModel:chooseRodModel}=getConnectingRodPartsCatalogue(activeWerkorder,componentRapport);
+      const {catalogue:rodCatalogue,options:rodModelOptions,isYanmar:yanmarRod}=getConnectingRodPartsCatalogue(activeWerkorder,componentRapport);
       const rodParts=(componentRapport?.onderdelen||[]).filter(part=>!isExcludedConnectingRodPart(part));
       const rodPartsEditable=!!componentRapport?.id&&["open","teruggestuurd"].includes(activeWerkorder.status);
       const rodPartsPhase=activeWerkorder.klustype==="connecting_rod_after"?"after":"before";
@@ -5361,19 +5385,20 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
             React.createElement("div",{style:{marginTop:12}},React.createElement(Field,{label:"Remarks"},React.createElement("textarea",{rows:4,value:d.remarks||"",onChange:e=>updateDrijfstang({remarks:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box",resize:"vertical"}}))),
             React.createElement(DrijfstangScheurinspectie,{key:d.id||d.nummer,report:d,
               onChange:mode==="monteur"&&["open","teruggestuurd"].includes(activeWerkorder.status)?updateDrijfstangScheurinspectie:undefined}),
-            componentRapport&&(chooseRodModel||rodCatalogue)&&React.createElement("section",{style:{marginTop:20}},
+            componentRapport&&yanmarRod&&React.createElement("section",{style:{marginTop:20}},
               React.createElement("div",{style:{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}},
                 React.createElement("h2",{style:{fontSize:16,margin:"4px 0"}},"Onderdelenlijst drijfstangen"),
                 canAccessCustomerReports&&activeWerkorder.status==="goedgekeurd"&&rodCatalogue&&
                   btn("Download onderdelenlijst (Excel)",()=>exportConnectingRodPartsExcel(activeWerkorder,rodParts,rodCatalogue,rodPartsPhase))
               ),
-              chooseRodModel&&React.createElement(Field,{label:"EY26-uitvoering volgens typeplaatje"},
-                React.createElement("select",{value:componentRapport.data?.connectingRodPartsModel||"",disabled:!rodPartsEditable||!!rodCatalogue&&rodParts.some(part=>part.catalogueCode===rodCatalogue.key),style:inputStyle,
+              !!rodModelOptions.length&&React.createElement(Field,{label:"Motoruitvoering volgens typeplaatje"},
+                React.createElement("select",{value:rodCatalogue?.title||"",disabled:!rodPartsEditable||!!rodCatalogue&&rodParts.some(part=>part.catalogueCode===rodCatalogue.key),style:inputStyle,
                   onChange:event=>updateComponentData({connectingRodPartsModel:event.target.value})},
-                  React.createElement("option",{value:""},"Kies 6EY26L of 6EY26LW"),
-                  ...Object.keys(EY26_ROD_CATALOGUES).map(model=>React.createElement("option",{key:model,value:model},model+" · HFO"))
+                  React.createElement("option",{value:""},"Kies de volledige uitvoering"),
+                  ...rodModelOptions.map(model=>React.createElement("option",{key:model,value:model},model))
                 )
               ),
+              !rodCatalogue&&!rodModelOptions.length&&React.createElement("p",{style:{fontSize:12}},"Voor deze motoruitvoering is nog geen gecontroleerd onderdelenblad gekoppeld."),
               rodCatalogue&&React.createElement(React.Fragment,null,
                 React.createElement("p",{style:{fontSize:12}},"Vul het totaal per onderdeel voor deze werkorder in."),
                 React.createElement(PartsCatalogueTable,{key:rodCatalogue.key,component:"drijfstang",catalogue:rodCatalogue,parts:rodParts,phase:rodPartsPhase,
