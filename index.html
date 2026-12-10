@@ -11,6 +11,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="./assets/yanmar-connecting-rod-catalogues.js?v=1"></script>
 <script src="./assets/yanmar-connecting-rod-catalogues-extra.js?v=1"></script>
+<script src="./assets/yanmar-connecting-rod-catalogues-series.js?v=1"></script>
 <style>
   html, body, #root { height: 100%; margin: 0; }
   body { font-family: Inter, system-ui, sans-serif; }
@@ -1898,20 +1899,37 @@ const EY26_ROD_CATALOGUES={
  }
 };
 const YANMAR_ROD_CATALOGUES=new Map(Object.entries(EY26_ROD_CATALOGUES).map(([model,source])=>[model,[{...source,family:"EY26"}]]));
-const EXTRA_YANMAR_ROD_SOURCES=window.YANMAR_CONNECTING_ROD_EXTRA;
-for(const source of [...(window.YANMAR_CONNECTING_ROD_CATALOGUES||[]),...(EXTRA_YANMAR_ROD_SOURCES?.catalogues||[])]){
- for(const [model,column] of Object.entries(source.models)){
-  const parts=source.parts.filter(entry=>!entry[5]||entry[5]===column);
-  const catalogue={...source,title:model,column,key:source.key+"-"+model.toLowerCase(),parts,
-   path:source.path||EXTRA_YANMAR_ROD_SOURCES?.images?.[source.imageKey]};
-  YANMAR_ROD_CATALOGUES.set(model,[...(YANMAR_ROD_CATALOGUES.get(model)||[]),catalogue]);
+const YANMAR_ROD_SOURCE_PACKS=[
+ {catalogues:window.YANMAR_CONNECTING_ROD_CATALOGUES},
+ window.YANMAR_CONNECTING_ROD_EXTRA,
+ window.YANMAR_CONNECTING_ROD_NEW
+];
+for(const pack of YANMAR_ROD_SOURCE_PACKS){
+ for(const source of pack?.catalogues||[]){
+  for(const [model,column] of Object.entries(source.models)){
+   const applicability=entry=>!entry[5]||[].concat(entry[5]).includes(column);
+   const catalogue={...source,title:model,column,key:source.key+"-"+model.toLowerCase(),
+    parts:source.parts.filter(applicability),path:source.path||pack.images?.[source.imageKey]};
+   YANMAR_ROD_CATALOGUES.set(model,[...(YANMAR_ROD_CATALOGUES.get(model)||[]),catalogue]);
+  }
  }
 }
-const YANMAR_ROD_FAMILIES=["EY17","EY18","EY22","EY26","EY33","N165","N18","N21","AYL"];
+// The workshop confirmed that the 8N21 uses the same connecting-rod OEM parts as its 6N21 counterpart.
+const ROD_8N21_SOURCE_MODELS={
+ "8N21L-SV":"6N21L-SV","8N21L-EV":"6N21L-EV","8N21L-GV":"6N21AL-GV",
+ "8N21AL-SV":"6N21AL-SV","8N21AL-EV":"6N21AL-EV","8N21AL-GV":"6N21AL-GV",
+ "8N21A-UN":"6N21A-UN"
+};
+for(const [model,sourceModel] of Object.entries(ROD_8N21_SOURCE_MODELS)){
+ const matching=YANMAR_ROD_CATALOGUES.get(sourceModel);
+ if(matching?.length)YANMAR_ROD_CATALOGUES.set(model,matching.map(source=>({...source,title:model,sourceModel,key:source.key+"-"+model.toLowerCase()})));
+}
+const YANMAR_ROD_FAMILIES=["EY17","EY18","EY22","EY26","EY33","N165","N18","N21","N250","N260","N270","N280","N330","NY16","S165","M195","M200","M220","AYL"];
 function isExcludedConnectingRodPart(part){
  const partNo=String(part.partNo||"").replace(/[^a-z0-9]/gi,"");
  const description=String(part.description||"").toLowerCase().replace(/[^a-z0-9]/g,"");
- return /^(15169523380|15169423300|14667323380|14667323460|14667323470|15063323380|15063323370|15063323390|15063323400|13396023454|13396023464|13396023474|14767323650|14767323651|14767323652|14767323660|14767323670|74862023600|74862023610|74862023620|74069523600|74069523610|74069523620|13267323351|13267323400|13267323450|13396023450|13396023453|13396023463|13396023470|13396023473)$/.test(partNo)||
+ const seriesBearing=/^(?:151605(?:2332[0-3]|236[56][0-3])|153605(?:2338[0-3]|236[01][0-3])|132654(?:2335[0-3]|236[01][0-2])|132659233(?:2[1-4]|5[1-4]|8[1-4])|130605(?:233[012]0|23400)|15262323350|152673233[0-2][01]|141616234[012]1|14764423[34][012]0)$/.test(partNo);
+ return seriesBearing||/^(15169523380|15169423300|14667323380|14667323460|14667323470|15063323380|15063323370|15063323390|15063323400|13396023454|13396023464|13396023474|14767323650|14767323651|14767323652|14767323660|14767323670|74862023600|74862023610|74862023620|74069523600|74069523610|74069523620|13267323351|13267323400|13267323450|13396023450|13396023453|13396023463|13396023470|13396023473)$/.test(partNo)||
    /crankpin(?:metal|bearing)|(?:bearing|metal)(?:assy|assembly|comp)?(?:crank(?:pin)?|connectingrod|rod)|(?:connectingrod|rod)(?:bigend)?(?:bearing|metal)|pinmetalcomp|bigendbearing|drijfstanglager|krukpenlager/.test(description);
 }
 function getConnectingRodPartsCatalogue(werkorder,report){
@@ -1922,8 +1940,10 @@ function getConnectingRodPartsCatalogue(werkorder,report){
  const model=compact.replace(/^(?=EY|N|AY)/,"6");
  const models=[...YANMAR_ROD_CATALOGUES.keys()];
  const exact=models.find(name=>name.replace(/-/g,"")===model);
- const family=YANMAR_ROD_FAMILIES.find(name=>[name,"6"+name,"8"+name].includes(model))||
-   (model==="6N165L"?"N165":model==="6EY22AW"?"EY22":!model?
+ const narrowModel=model.match(/^6(N(?:165|260|270|280|330)|NY16)L(?:\(AE\))?$/)?.[1];
+ const narrowPrefix=narrowModel?"6"+narrowModel+"L-":"";
+ const family=narrowModel||YANMAR_ROD_FAMILIES.find(name=>[name,"6"+name,"8"+name].includes(model))||
+   (model==="6EY22AW"?"EY22":!model?
      YANMAR_ROD_FAMILIES.find(name=>new RegExp("^yanmar_[68]?"+name.toLowerCase()+"$").test(template)):"");
  const variantModels=model.includes("(A)")?[model.replace("(A)",""),model.replace("(A)","A")]:[];
  const cylinderPrefix=compact.match(/^[68]/)?.[0]||template.match(/^yanmar_([68])/)?.[1];
@@ -1931,6 +1951,7 @@ function getConnectingRodPartsCatalogue(werkorder,report){
    variantModels.includes(name.replace(/-/g,""))||
    (YANMAR_ROD_CATALOGUES.get(name)[0].family===family&&
     (model!=="6EY22AW"||name.startsWith("6EY22AW-"))&&
+    (!narrowPrefix||name.startsWith(narrowPrefix))&&
     (!cylinderPrefix||name.startsWith(cylinderPrefix)))
  );
  const storedModel=report?.data?.connectingRodPartsModel;
@@ -1992,6 +2013,7 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
   React.createElement("p",{style:{fontSize:12}},"Yanmar "+catalogue.book+" · figuur "+catalogue.fig+
    (catalogue.column?" · kolom "+catalogue.column:"")+(catalogue.pages?" · PDF-pagina "+catalogue.pages:"")+
    ". Controleer de figuurpositie en eventuele revisieregel op het motornummer.",
+   catalogue.sourceModel&&" De brontekening toont "+catalogue.sourceModel+".",
    catalogue.source&&React.createElement(React.Fragment,null," ",React.createElement("a",{href:catalogue.source,target:"_blank",rel:"noopener"},"Open Yanmar-catalogus"))),
   React.createElement("div",{style:{display:"flex",flexWrap:"wrap",alignItems:"flex-start",gap:16}},
    React.createElement("figure",{style:{flex:"1 1 270px",minWidth:0,margin:0}},
@@ -2181,7 +2203,7 @@ async function downloadPartsExcelWithDrawing(filename,sheets,catalogue,component
   const drawing=workbook.addWorksheet("Tekening");
   drawing.getCell("A1").value=catalogue.title+" — "+component+(catalogue.variantLabel?" · "+catalogue.variantLabel:"");
   drawing.getCell("A1").font={bold:true,size:14};
-  drawing.getCell("A2").value=[catalogue.book,"Figuur "+catalogue.fig,catalogue.column&&"Kolom "+catalogue.column].filter(Boolean).join(" · ");
+  drawing.getCell("A2").value=[catalogue.book,"Figuur "+catalogue.fig,catalogue.column&&"Kolom "+catalogue.column,catalogue.sourceModel&&"Brontekening "+catalogue.sourceModel].filter(Boolean).join(" · ");
   const imageId=workbook.addImage({base64:canvas.toDataURL("image/png"),extension:"png"});
   const displayScale=Math.min(1,760/canvas.width);
   drawing.addImage(imageId,{tl:{col:0,row:3},ext:{width:Math.round(canvas.width*displayScale),height:Math.round(canvas.height*displayScale)}});
@@ -2267,7 +2289,7 @@ async function exportConnectingRodPartsExcel(werkorder,parts,catalogue,phase){
     "OEM-nummer":part.partNo,
     "Onderdeel":part.description,
     "Aantal":Number(part.qty),
-    "Bron":part.remark||""
+    "Bron":[part.remark,catalogue.sourceModel&&"Brontekening "+catalogue.sourceModel].filter(Boolean).join(" · ")
   }));
   const totals=new Map();
   for(const row of rows){
