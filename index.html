@@ -1827,7 +1827,7 @@ function databasePartsCatalogue(row,model){
  return {
   key:row.code,database:true,title:model,optionLabel:row.title,book:row.source_file,fig:Number(ref?.[1]),pages:ref?.[2],
   column:row.notes?.match(new RegExp(model.replace(/[^A-Z0-9-]/gi,"")+" = ([A-F])\\b","i"))?.[1]||ref?.[3],
-  notes:row.notes,referenceOnly:!row.exact_parts,
+  notes:row.notes,referenceOnly:!row.exact_parts,assemblies:[],
   parts:row.parts.map(part=>[part.ref,part.partNo,part.description,part.category,part.note])
  };
 }
@@ -2184,7 +2184,7 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
    )
    )
   ),
-  catalogue.assemblies.length>0&&React.createElement("details",{style:{marginTop:10}},
+  catalogue.assemblies?.length>0&&React.createElement("details",{style:{marginTop:10}},
    React.createElement("summary",null,"Complete cilinderkoppen"),
    React.createElement("p",{style:{fontSize:12}},"Controleer de uitvoering, revisie en het motornummer in het onderdelenboek."),
    React.createElement("ul",{style:{fontSize:12}},...catalogue.assemblies.map(([ref,partNo,note])=>React.createElement("li",{key:ref},"Pos. "+ref+" · "+partNo+" · "+note)))
