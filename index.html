@@ -1816,7 +1816,52 @@ const N18_CYLINDER_HEAD_CATALOGUES = [
  }
 ];
 
-function cylinderHeadPartsType(model,selectedModel){
+const YANMAR_OEM_TEMPLATE_PREFIX="yanmar_oem_";
+const catalogueEngineCode=value=>String(value||"").toUpperCase().replace(/^YANMAR\s*/,"").replace(/\s*K\s*W$/,"").replace(/[^A-Z0-9]/g,"");
+const catalogueEngineFamily=value=>catalogueEngineCode(value).match(/^\d*(EY\d+|NY\d+|N\d+|M\d+|T\d+|S\d+)/)?.[1]||"";
+function oemCatalogueModels(row){
+ return [...new Set((row.engine_aliases||[]).filter(model=>!/^Yanmar /i.test(model)))];
+}
+function databasePartsCatalogue(row,model){
+ const ref=row.source_ref.match(/^Figuur (\d+), PDF p\. ([\d–-]+), kolom ([A-F]+)/);
+ return {
+  key:row.code,database:true,title:model,optionLabel:row.title,book:row.source_file,fig:Number(ref?.[1]),pages:ref?.[2],
+  column:row.notes?.match(new RegExp(model.replace(/[^A-Z0-9-]/gi,"")+" = ([A-F])\\b","i"))?.[1]||ref?.[3],
+  notes:row.notes,referenceOnly:!row.exact_parts,
+  parts:row.parts.map(part=>[part.ref,part.partNo,part.description,part.category,part.note])
+ };
+}
+const catalogueDrawings=new Map();
+function loadCatalogueDrawing(code){
+ if(!catalogueDrawings.has(code)){
+  const drawing=sb("parts_templates?select=illustration_data&actief=eq.true&code=eq."+encodeURIComponent(code))
+   .then(rows=>{
+    const path=rows?.[0]?.illustration_data;
+    if(!/^data:image\/png;base64,/i.test(path||""))throw new Error("De OEM-tekening is niet beschikbaar.");
+    return path;
+   }).catch(error=>{catalogueDrawings.delete(code);throw error;});
+  catalogueDrawings.set(code,drawing);
+ }
+ return catalogueDrawings.get(code);
+}
+function CatalogueDrawing({catalogue,component}){
+ const [state,setState]=useState(null);
+ useEffect(()=>{
+  if(!catalogue.database)return;
+  let active=true;
+  loadCatalogueDrawing(catalogue.key).then(path=>{if(active)setState({path});},()=>{if(active)setState({error:true});});
+  return ()=>{active=false;};
+ },[catalogue.database,catalogue.key]);
+ const path=catalogue.path||state?.path;
+ if(!path)return React.createElement("p",{role:"status"},state?.error?"De OEM-tekening kon niet worden geladen.":"Tekening laden…");
+ const download=path.startsWith("data:image/");
+ return React.createElement("a",{href:path,...(download?{download:"Yanmar-"+catalogue.key+"-figuur-"+catalogue.fig+".png"}:{target:"_blank",rel:"noopener"})},
+  React.createElement("img",{src:path,alt:"Yanmar "+catalogue.title+" — "+component+". Explosietekening met positienummers, figuur "+catalogue.fig+".",width:catalogue.width,height:catalogue.height,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
+  React.createElement("span",{style:{display:"block",textAlign:"center",fontSize:12,marginTop:4}},(download?"Download figuur ":"Vergroot figuur ")+catalogue.fig)
+ );
+}
+
+function cylinderHeadPartsType(model,selectedModel,templates=[]){
  const rawType=String(model||"").toUpperCase().replace(/^YANMAR\s*/,"").trim();
  const ey33=isYanmarEY33(model);
  const exact=ey33?rawType.replace(/\s*KW$/,"").replace(/\s*-\s*|\s+(?=[0-9]{4}$)/g,"-"):rawType;
@@ -1830,16 +1875,29 @@ function cylinderHeadPartsType(model,selectedModel){
   n165?N165_CYLINDER_HEAD_CATALOGUES:n18?N18_CYLINDER_HEAD_CATALOGUES:[];
  const models=[...new Set(catalogues.flatMap(item=>item.models||Object.keys(item.modelColumns)))];
  const ey33Family=ey33?exact.split("-")[0]:"";
- const available=exact.endsWith("EY22AW")?models.filter(type=>type.startsWith("6EY22AW-")):
+ const legacyModels=exact.endsWith("EY22AW")?models.filter(type=>type.startsWith("6EY22AW-")):
   ey33Family?models.filter(type=>(/^[68]/.test(ey33Family)?type:type.slice(1)).startsWith(ey33Family)):models;
+ const family=catalogueEngineFamily(model);
+ const fromDatabase=templates.filter(row=>row.code?.startsWith(YANMAR_OEM_TEMPLATE_PREFIX)&&row.component==="cilinderkop");
+ const dbModels=[...new Set(fromDatabase.flatMap(oemCatalogueModels))];
+ const dbExact=dbModels.find(name=>catalogueEngineCode(name)===catalogueEngineCode(model));
+ const completeCode=/^\d*(?:EY|NY|N|M|T|S)\d+$/.test(catalogueEngineCode(model));
+ const extraModels=dbExact?[dbExact]:completeCode?dbModels.filter(name=>catalogueEngineFamily(name)===family):[];
+ const available=[...new Set([...legacyModels,...extraModels])];
  const n18Group=exact.match(/^(6N18A?L)-[A-Z][NVW]$/)?.[1];
- const fixed=available.includes(exact)?exact:n18&&available.includes(n18Group)?n18Group:"";
- return {available,fixed,chosen:fixed||(available.includes(selectedModel)?selectedModel:""),catalogues,ey22};
+ const fixed=dbExact||(available.includes(exact)?exact:n18&&available.includes(n18Group)?n18Group:"");
+ return {available,fixed,chosen:fixed||(available.includes(selectedModel)?selectedModel:""),catalogues,ey22,fromDatabase};
+
 }
 
-function selectedCylinderHeadCatalogue(model,selectedModel,selectedVariant){
+function selectedCylinderHeadCatalogue(model,selectedModel,selectedVariant,templates=[]){
  if(isYanmar6N21ALDV(model))return {available:[model],fixed:model,chosen:model,matches:[],catalogue:N21_CYLINDER_HEAD_CATALOGUE};
- const {available,fixed,chosen,catalogues,ey22}=cylinderHeadPartsType(model,selectedModel);
+ const {available,fixed,chosen,catalogues,ey22,fromDatabase}=cylinderHeadPartsType(model,selectedModel,templates);
+ const dbMatches=fromDatabase.filter(row=>oemCatalogueModels(row).includes(chosen)).map(row=>databasePartsCatalogue(row,chosen));
+ if(dbMatches.length){
+  const catalogue=dbMatches.length===1?dbMatches[0]:dbMatches.find(item=>item.key===selectedVariant);
+  return {available,fixed,chosen,matches:dbMatches,catalogue};
+ }
  const matches=catalogues.filter(item=>item.modelColumns?.[chosen]||item.models?.includes(chosen));
  const match=matches.length===1?matches[0]:matches.find(item=>item.key===selectedVariant);
  const title=ey22||match?.hfo?chosen+" · HFO":isYanmarEY33(chosen)?chosen+" kW":chosen;
@@ -1847,8 +1905,8 @@ function selectedCylinderHeadCatalogue(model,selectedModel,selectedVariant){
  return {available,fixed,chosen,matches,catalogue};
 }
 
-function CylinderHeadPartsCatalogue({model,selectedModel,selectedVariant,onSelect,onVariantSelect,parts,phase,onChange}){
- const {available,fixed,chosen,matches,catalogue}=selectedCylinderHeadCatalogue(model,selectedModel,selectedVariant);
+function CylinderHeadPartsCatalogue({model,selectedModel,selectedVariant,onSelect,onVariantSelect,parts,phase,onChange,templates}){
+ const {available,fixed,chosen,matches,catalogue}=selectedCylinderHeadCatalogue(model,selectedModel,selectedVariant,templates);
  if(!available.length)return null;
  return React.createElement(React.Fragment,null,
   !fixed&&onSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Cilinderkopuitvoering volgens typeplaatje ",
@@ -1857,7 +1915,7 @@ function CylinderHeadPartsCatalogue({model,selectedModel,selectedVariant,onSelec
     ...available.map(type=>React.createElement("option",{key:type,value:type},isYanmarEY33(type)?type+" kW":type))
    )
   ),
-  matches.length>1&&onVariantSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Gemonteerde HFO-cilinderkop ",
+  matches.length>1&&onVariantSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Gemonteerde cilinderkop volgens OEM-nummer ",
    React.createElement("select",{value:catalogue?.key||"",onChange:event=>onVariantSelect(event.target.value)},
     React.createElement("option",{value:""},"Kies de cilinderkopvariant volgens het onderdeelnummer"),
     ...matches.map(item=>React.createElement("option",{key:item.key,value:item.key},item.optionLabel))
@@ -1967,6 +2025,84 @@ function getConnectingRodPartsCatalogue(werkorder,report){
  return {catalogue,options,choices,selectedModel,isYanmar:isYanmar||!!exact||options.length>0};
 }
 
+function selectedComponentPartsCatalogue(templates,werkorder,selection={}){
+ const candidates=templates.filter(row=>row.code?.startsWith(YANMAR_OEM_TEMPLATE_PREFIX)&&row.exact_parts
+  &&row.report_codes.includes(werkorder.klustype));
+ const models=[...new Set(candidates.flatMap(oemCatalogueModels))];
+ const engineCode=catalogueEngineCode(werkorder.motortype);
+ const fixed=models.find(model=>catalogueEngineCode(model)===engineCode);
+ const family=catalogueEngineFamily(werkorder.motortype);
+ const familyOnly=/^\d*(?:EY|NY|N|M|T|S)\d+$/.test(engineCode);
+ const allowedModels=fixed?[fixed]:familyOnly?models.filter(model=>catalogueEngineFamily(model)===family):
+  isCoolingPumpReport(werkorder.klustype)&&coolingPumpProfileFromLabel(werkorder.motortype)?models:[];
+ const model=fixed||(allowedModels.includes(selection.model)?selection.model:"");
+ const choices=candidates.filter(row=>oemCatalogueModels(row).includes(model))
+  .map(row=>databasePartsCatalogue(row,model));
+ const catalogue=choices.length===1?choices[0]:choices.find(choice=>choice.key===selection.catalogue);
+ return {allowedModels,fixed,model,choices,catalogue};
+}
+const OEM_COMPONENT_LABELS={
+ lo_pump:"smeeroliepomp",cw_pump:"koelwaterpomp",injector:"verstuivers",fuel_pump:"brandstofinspuitpomp",rockerarms:"tuimelaars"
+};
+function ComponentPartsCatalogue({werkorder,report,templates,onSave,canExport,btn}){
+ const selection=report.data?.oemPartsSelection||{};
+ const {catalogue,allowedModels,fixed,model,choices}=selectedComponentPartsCatalogue(templates,werkorder,selection);
+ const parts=report.onderdelen||[];
+ const hasCatalogueParts=parts.some(part=>part.catalogueCode?.startsWith(YANMAR_OEM_TEMPLATE_PREFIX));
+ const editable=!!report.id&&["open","teruggestuurd"].includes(werkorder.status);
+ const changeSelection=patch=>onSave({...report,data:{...report.data,oemPartsSelection:{...selection,...patch}}});
+ const phase=werkorder.klustype.endsWith("_na")?"after":"before";
+ const sourceRow=templates.find(row=>row.code===catalogue?.key);
+ const component=OEM_COMPONENT_LABELS[sourceRow?.component]||"";
+ if(!allowedModels.length)return null;
+ return React.createElement("section",{style:{marginTop:20}},
+  React.createElement("div",{style:{display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}},
+   React.createElement("h2",{style:{fontSize:16,margin:"4px 0"}},"Onderdelenlijst"+(component?" "+component:"")),
+   canExport&&werkorder.status==="goedgekeurd"&&catalogue&&btn("Download onderdelenlijst (Excel)",()=>exportYanmarComponentParts(werkorder,parts,catalogue,component,phase))
+  ),
+  !fixed&&React.createElement(Field,{label:"Motoruitvoering volgens typeplaatje"},
+   React.createElement("select",{value:model,disabled:!editable||hasCatalogueParts,style:inputStyle,
+    onChange:event=>changeSelection({model:event.target.value,catalogue:""})},
+    React.createElement("option",{value:""},"Kies de volledige uitvoering"),
+    ...allowedModels.map(name=>React.createElement("option",{key:name,value:name},name))
+   )
+  ),
+  choices.length>1&&React.createElement(Field,{label:"Gemonteerde uitvoering volgens OEM-catalogus"},
+   React.createElement("select",{value:catalogue?.key||"",disabled:!editable||hasCatalogueParts,style:inputStyle,
+    onChange:event=>changeSelection({catalogue:event.target.value})},
+    React.createElement("option",{value:""},"Kies de gemonteerde variant"),
+    ...choices.map(choice=>React.createElement("option",{key:choice.key,value:choice.key},choice.optionLabel+" · "+choice.book))
+   )
+  ),
+  catalogue&&React.createElement(PartsCatalogueTable,{key:catalogue.key,catalogue,parts,phase,component,
+   onChange:editable?onderdelen=>onSave({...report,onderdelen}):undefined
+  })
+ );
+}
+async function exportYanmarComponentParts(werkorder,parts,catalogue,component,phase){
+ if(werkorder.status!=="goedgekeurd")return;
+ const selected=parts.filter(part=>part.catalogueCode===catalogue.key&&Number(part.qty)>0);
+ if(!selected.length){alert("De onderdelenlijst is nog leeg.");return;}
+ const order=werkorder.werkopdracht||{};
+ const rows=selected.map(part=>({
+  "Werkopdracht":order.order_nummer||"","Klant / schip":order.schip_klant||"","Motortype":catalogue.title,
+  "Fase":phase==="after"?"NA":"VOOR","Positie":part.catalogueRef,"OEM-nummer":part.partNo,
+  "Onderdeel":part.description,"Aantal":Number(part.qty),"Bron":part.remark
+ }));
+ const totals=new Map();
+ for(const row of rows){
+  const number=row["OEM-nummer"];
+  const total=totals.get(number)||{"OEM-nummer":number,"Onderdeel":row.Onderdeel,"Aantal":0};
+  total.Aantal+=row.Aantal;
+  totals.set(number,total);
+ }
+ const file=[order.order_nummer||"werkopdracht",component,"onderdelen",phase==="after"?"na":"voor"].join("_").replace(/[^a-zA-Z0-9_-]/g,"_")+".xlsx";
+ await downloadPartsWorkbook(file,[
+  {name:"Onderdelen",rows,widths:[17,25,24,10,10,20,36,10,54]},
+  {name:"Totalen",rows:[...totals.values()],widths:[20,36,10]}
+ ],catalogue,component);
+}
+
 function cataloguePartIndex(parts,ref,partNo,catalogue){
  const source=catalogue.book+" · fig. "+catalogue.fig+" · kolom "+catalogue.column+" · pos. "+ref;
  return parts.findIndex(part=>part.partNo===partNo&&((part.catalogueCode===catalogue.key||
@@ -2016,14 +2152,12 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
   React.createElement("p",{style:{fontSize:12}},"Yanmar "+catalogue.book+" · figuur "+catalogue.fig+
    (catalogue.column?" · kolom "+catalogue.column:"")+(catalogue.pages?" · PDF-pagina "+catalogue.pages:"")+
    ". Controleer de figuurpositie en eventuele revisieregel op het motornummer.",
+   catalogue.notes&&" "+catalogue.notes,
    catalogue.sourceModel&&" De brontekening toont "+catalogue.sourceModel+".",
    catalogue.source&&React.createElement(React.Fragment,null," ",React.createElement("a",{href:catalogue.source,target:"_blank",rel:"noopener"},"Open Yanmar-catalogus"))),
   React.createElement("div",{style:{display:"flex",flexWrap:"wrap",alignItems:"flex-start",gap:16}},
    React.createElement("figure",{style:{flex:"1 1 270px",minWidth:0,margin:0}},
-    React.createElement("a",{href:catalogue.path,...(catalogue.path.startsWith("data:image/")?{download:"Yanmar-"+catalogue.key+"-figuur-"+catalogue.fig+".png"}:{target:"_blank",rel:"noopener"})},
-     React.createElement("img",{src:catalogue.path,alt:"Yanmar "+catalogue.title+" — "+component+". Explosietekening met positienummers, figuur "+catalogue.fig+".",width:catalogue.width,height:catalogue.height,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
-     React.createElement("span",{style:{display:"block",textAlign:"center",fontSize:12,marginTop:4}},(catalogue.path.startsWith("data:image/")?"Download figuur ":"Vergroot figuur ")+catalogue.fig)
-    )
+    React.createElement(CatalogueDrawing,{key:catalogue.key,catalogue,component})
    ),
    React.createElement("div",{style:{flex:"2 1 430px",minWidth:0,overflowX:"auto"}},
    React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12}},
@@ -2031,7 +2165,7 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
     React.createElement("tbody",null,...catalogue.parts.map(entry=>{
      const [ref,partNo,description,,note]=entry;
      const qty=parts[cataloguePartIndex(parts,ref,partNo,catalogue)]?.qty||"";
-     return React.createElement("tr",{key:ref},
+     return React.createElement("tr",{key:ref+":"+partNo},
       ...[ref,partNo,description,note].map((value,i)=>React.createElement("td",{key:i,style:cell},value)),
       !catalogue.referenceOnly&&React.createElement("td",{style:cell},onChange?React.createElement("input",{
        key:qty,type:"number",min:0,step:1,placeholder:"0",defaultValue:qty,inputMode:"numeric",style:{width:75},
@@ -2220,7 +2354,7 @@ async function downloadPartsExcelWithDrawing(filename,sheets,catalogue,component
   link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
-async function exportKopPartsExcel(werkorder,phaseData,phase,kopKlantData){
+async function exportKopPartsExcel(werkorder,phaseData,phase,kopKlantData,templates){
   const isYanmar=werkorder.klustype==="cilinderkop";
   if(isYanmar&&werkorder.status!=="goedgekeurd")return;
   const entries=Array.isArray(phaseData?.parts)?phaseData.parts:[];
@@ -2254,13 +2388,14 @@ async function exportKopPartsExcel(werkorder,phaseData,phase,kopKlantData){
   ];
   const order=(wop.order_nummer||"work_order").replace(/[^a-zA-Z0-9_-]/g,"_");
   const filename=order+"_cylinder_head_parts_"+phase+".xlsx";
-  const catalogue=isYanmar?selectedCylinderHeadCatalogue(werkorder.motortype,kopKlantData?.partsCatalogueModel,kopKlantData?.partsCatalogueVariant).catalogue:null;
+  const catalogue=isYanmar?selectedCylinderHeadCatalogue(werkorder.motortype,kopKlantData?.partsCatalogueModel,kopKlantData?.partsCatalogueVariant,templates).catalogue:null;
   await downloadPartsWorkbook(filename,sheets,catalogue,"cilinderkop");
 }
 async function downloadPartsWorkbook(filename,sheets,catalogue,component){
-  if(catalogue?.path){
+  if(catalogue?.path||catalogue?.database){
     try{
-      await downloadPartsExcelWithDrawing(filename,sheets,catalogue,component);
+      const withDrawing=catalogue.database?{...catalogue,path:await loadCatalogueDrawing(catalogue.key)}:catalogue;
+      await downloadPartsExcelWithDrawing(filename,sheets,withDrawing,component);
       return;
     }catch(error){
       console.warn("Parts drawing Excel export failed",error);
@@ -2750,7 +2885,7 @@ function CylinderCustomerEditor(props){
     palette,inputStyle,btn,koppen,kopKlantData,werkorder,
     setKopPhase,regenerateKopCustomerText,setKopView,downloadKopPdf,canExportApprovedParts,
     updateKopCustomerCell,updateKopCustomerAction,updateKopCustomerSection,
-    updateKopCustomer
+    updateKopCustomer,partsTemplates
   }=props;
   const phase=kopKlantData.activePhase||"before";
   const p=makeKopCustomerPhase(koppen,phase,kopKlantData&&kopKlantData[phase]);
@@ -2821,7 +2956,7 @@ function CylinderCustomerEditor(props){
         React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8,flexWrap:"wrap"}},
           btn("Suggest from matrix",proposeParts),
           btn("+ Row",addPart),
-          (werkorder.klustype!=="cilinderkop"||canExportApprovedParts)&&btn("Excel export",()=>exportKopPartsExcel(werkorder,p,phase,kopKlantData),{background:palette.accent,color:"#fff",border:"none"})
+          (werkorder.klustype!=="cilinderkop"||canExportApprovedParts)&&btn("Excel export",()=>exportKopPartsExcel(werkorder,p,phase,kopKlantData,partsTemplates),{background:palette.accent,color:"#fff",border:"none"})
         )
       ),
       React.createElement("div",{style:{fontSize:12,color:"#666",marginBottom:10}},"Suggest from matrix adds missing rows only. Existing part numbers, quantities and remarks are preserved."),
@@ -4413,7 +4548,7 @@ function App() {
     try{ setKrukasTemplates(englishTemplateMetadata((await sb("krukas_templates?select=*&actief=eq.true&order=sort_order.asc"))||[])); }catch(e){ console.warn(e); }
   }
   async function loadPartsTemplates(){
-    try{ setPartsTemplates(englishTemplateMetadata((await sb("parts_templates?select=*&actief=eq.true&order=manufacturer.asc,engine_type.asc,sort_order.asc"))||[])); }catch(e){ console.warn(e); }
+    try{ setPartsTemplates(englishTemplateMetadata((await sb("parts_templates?select=code,manufacturer,engine_type,engine_aliases,report_codes,component,title,source_file,source_ref,source_page,parts,notes,exact_parts&actief=eq.true&order=manufacturer.asc,engine_type.asc,sort_order.asc"))||[])); }catch(e){ console.warn(e); }
   }
   function motortypeTemplatesVoor(code){
     if(isZuigerKlustype(code)) return availableMotorsForReport(zuigerTemplates,code);
@@ -4576,7 +4711,7 @@ function App() {
   function updateWerkorderProgress(patch){ setActiveWerkorder(p=>({...p,...patch})); debounce(()=>sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify(patch),prefer:"return=minimal"}),"meta:"+activeWerkorder.id+":"+Object.keys(patch).sort().join(",")); }
   function saveComponentRapport(next){
     setComponentRapport(next);
-    if(next?.id) debounce(()=>sb(`component_rapporten?id=eq.${next.id}`,{method:"PATCH",body:JSON.stringify({template_code:next.template_code||null,markering:next.markering||"",data:next.data||{},onderdelen:next.onderdelen||[],remarks:next.remarks||""}),prefer:"return=minimal"}));
+    if(next?.id) debounce(()=>sb(`component_rapporten?id=eq.${next.id}`,{method:"PATCH",body:JSON.stringify({template_code:next.template_code||null,markering:next.markering||"",data:next.data||{},onderdelen:next.onderdelen||[],remarks:next.remarks||""}),prefer:"return=minimal"}),"component:"+next.id);
   }
   function updateComponentData(patch){ if(!componentRapport)return; saveComponentRapport({...componentRapport,data:{...(componentRapport.data||{}),...patch}}); }
   function addComponentPart(){ if(!componentRapport)return; const parts=[...(componentRapport.onderdelen||[]),{id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random()),ref:"",partNo:"",description:"",qty:1,status:"",remark:""}]; saveComponentRapport({...componentRapport,onderdelen:parts}); }
@@ -5566,6 +5701,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
         React.createElement(LOPumpProtocol,{report:componentRapport,onChange:updateComponentData,motortype:activeWerkorder.motortype,klustype:activeWerkorder.klustype}),
         React.createElement(InjectorInspectionReport,{report:componentRapport,onChange:updateComponentData}),
         React.createElement(CylinderLinerProtocol,{report:componentRapport,werkorder:activeWerkorder,onChange:updateComponentData}),
+        componentRapport&&React.createElement(ComponentPartsCatalogue,{werkorder:activeWerkorder,report:componentRapport,templates:partsTemplates,onSave:saveComponentRapport,canExport:canAccessCustomerReports,btn}),
         String(activeWerkorder.klustype||"").startsWith("governor")?React.createElement(GovernorTypeField,{report:{...componentRapport,motortype:activeWerkorder.motortype},onChange:updateComponentData}):null
       );
       return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,
@@ -5593,7 +5729,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
       return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,
         React.createElement(CylinderCustomerEditor,{
           palette,inputStyle,btn,koppen,kopKlantData,werkorder:activeWerkorder,setKopPhase,regenerateKopCustomerText,setKopView,downloadKopPdf,canExportApprovedParts,
-          updateKopCustomerCell,updateKopCustomerAction,updateKopCustomerSection,updateKopCustomer
+          updateKopCustomerCell,updateKopCustomerAction,updateKopCustomerSection,updateKopCustomer,partsTemplates
         }),
         React.createElement("div",{id:"cilinderkop-pdf-"+phase,style:{position:"fixed",left:"-10000px",top:0,width:"794px",zIndex:-1}},report)
       );
@@ -5637,8 +5773,9 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
  React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"before",kopKlantData.before),heads:koppen,phase:"before",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"before",kopKlantData.before);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,before:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))
  ),activePage===3&&React.createElement(React.Fragment,null,React.createElement("h2",{style:{fontSize:15}},"Assembly & Testing"),isMakM25&&sourceMeasurementFields("after"),detailedMeasurementFields("after"),!isMakM25&&sourceMeasurementFields("after"),React.createElement(ChecklistTable,{rows:kop.assembly,onChange:(i,v)=>updateRow("assembly",i,v)}),yanmarConditionEditor("after"),
 React.createElement("div",{style:{overflowX:"auto",marginTop:20}},React.createElement("h3",null,"AFTER — Completed Work Matrix"),React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"after",kopKlantData.after),heads:koppen,phase:"after",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"after",kopKlantData.after);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,after:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))),
- activePage!==3&&React.createElement(CylinderInspectionPartSuggestions,{parts:kopKlantData.before?.parts,model:cylinderHeadPartsType(activeWerkorder.motortype,kopKlantData.partsCatalogueModel).chosen||activeWerkorder.motortype}),
+ activePage!==3&&React.createElement(CylinderInspectionPartSuggestions,{parts:kopKlantData.before?.parts,model:cylinderHeadPartsType(activeWerkorder.motortype,kopKlantData.partsCatalogueModel,partsTemplates).chosen||activeWerkorder.motortype}),
  React.createElement(CylinderHeadPartsCatalogue,{
+  templates:partsTemplates,
   model:activeWerkorder.motortype,
   selectedModel:kopKlantData.partsCatalogueModel,
   selectedVariant:kopKlantData.partsCatalogueVariant,
