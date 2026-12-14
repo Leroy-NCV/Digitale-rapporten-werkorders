@@ -9,6 +9,12 @@ const parts = new Map([
 export function parseWorkshopMail(body) {
   const lines = body.split(/\r\n?|\n/).map(s=>s.trim().replace(/\s+/g," ")).filter(Boolean);
   if (!/^word(?:t|en)? verwacht[,:.!]?$/i.test(lines[0])) return [];
+  // Ignore only known sign-offs after the order block. Never drop later orders.
+  const footer = lines.findIndex((line,i)=>i>=3 && /^(?:Dit is een test van de nieuwe werkplaatsapp\. Geen actie nodig\.|Please note: Our office is closed\b|Met vriendelijke groet\b|With kind regards\b|Kind regards\b)/i.test(line));
+  if (footer>=0) {
+    if(lines.slice(footer).some(line=>/R-[a-z0-9-]+|\b\d{8}\b|\b\d+\s*[x×]\s/i.test(line))) throw Error("Controleer orderregels na de afsluiting");
+    lines.length=footer;
+  }
   const ship = /^(.+?) [-–—] ([\w./-]+(?: [\w./-]+)*)$/.exec(lines[1] || "");
   if (!ship || lines.length < 3) throw Error("Controleer schip, motortype en orderregels");
   const seen = new Set();
