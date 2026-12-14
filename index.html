@@ -1932,7 +1932,7 @@ function CylinderHeadPartsCatalogue({model,selectedModel,selectedVariant,onSelec
   catalogue&&React.createElement(PartsCatalogueTable,{
    key:catalogue.key+":"+chosen,
    catalogue,
-   parts,phase,onChange:catalogue.referenceOnly?undefined:onChange
+   parts,phase,onChange
   })
  );
 }
@@ -2127,7 +2127,7 @@ function setCatalogueQuantity(parts,entry,qty,phase,catalogue){
  }
  if(qty===0)return parts;
  const source=catalogue.book+" · fig. "+catalogue.fig+" · kolom "+catalogue.column+" · pos. "+ref;
- return [...parts,newKopPart({partNo,description,category,qty,catalogueRef:String(ref),catalogueCode:catalogue.key,action:phase==="after"?"RENEWED":"PROPOSED",remark:source+(note?" · "+note:"")})];
+ return [...parts,newKopPart({partNo,description,category,qty,catalogueRef:String(ref),catalogueCode:catalogue.key,action:phase==="after"?"RENEWED":"PROPOSED",remark:source+(catalogue.referenceOnly?" · Controleer uitvoering en revisie":"")+(note?" · "+note:"")})];
 }
 function CylinderInspectionPartSuggestions({parts=[],model}){
  const suggestions=parts.filter(part=>part.inspectionSuggested);
@@ -2156,6 +2156,7 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
  return React.createElement("section",{style:{margin:"14px 0",padding:12,border:"1px solid #cbd6de",borderRadius:6}},
   React.createElement("h3",{style:{margin:"0 0 8px",fontSize:15}},(catalogue.referenceOnly?"Onderdelennaslag ":"Standaardonderdelen ")+catalogue.title+" — "+component),
   React.createElement("p",{style:{fontSize:12}},catalogue.referenceOnly?"Controleer vóór bestelling welke modelkolom, revisie en HFO-uitvoering van toepassing zijn.":phase==="after"?"Vul per onderdeel het aantal in dat is vervangen.":"Vul per onderdeel het benodigde aantal in."),
+  onChange&&React.createElement("p",{style:{fontSize:13,fontWeight:600}},"Vink een onderdeel aan voor 1 stuk of vul direct het aantal in. Zet op 0 om te verwijderen."),
   React.createElement("p",{style:{fontSize:12}},"Zoek het positienummer op de tekening en vergelijk het met de kolom Pos. in de lijst."),
   React.createElement("p",{style:{fontSize:12}},"Yanmar "+catalogue.book+" · figuur "+catalogue.fig+
    (catalogue.column?" · kolom "+catalogue.column:"")+(catalogue.pages?" · PDF-pagina "+catalogue.pages:"")+
@@ -2169,24 +2170,31 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
    ),
    React.createElement("div",{style:{flex:"2 1 430px",minWidth:0,overflowX:"auto"}},
    React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12}},
-    React.createElement("thead",null,React.createElement("tr",null,...["Pos.","OEM-nummer","Onderdeel","Toepassing",...(catalogue.referenceOnly?[]:[phase==="after"?"Aantal vervangen":"Aantal nodig"])].map((label,i)=>React.createElement("th",{key:i,style:cell},label)))),
+    React.createElement("thead",null,React.createElement("tr",null,...[phase==="after"?"Aantal vervangen":"Aantal nodig","Pos.","Onderdeel","OEM-nummer","Toepassing"].map((label,i)=>React.createElement("th",{key:i,style:cell},label)))),
     React.createElement("tbody",null,...catalogue.parts.map(entry=>{
      const [ref,partNo,description,,note]=entry;
      const qty=parts[cataloguePartIndex(parts,ref,partNo,catalogue)]?.qty||"";
-     return React.createElement("tr",{key:ref+":"+partNo},
-      ...[ref,partNo,description,note].map((value,i)=>React.createElement("td",{key:i,style:cell},value)),
-      !catalogue.referenceOnly&&React.createElement("td",{style:cell},onChange?React.createElement("input",{
-       key:qty,type:"number",min:0,step:1,placeholder:"0",defaultValue:qty,inputMode:"numeric",style:{width:75},
-       "aria-label":(phase==="after"?"Aantal vervangen ":"Aantal nodig ")+description,
-       onBlur:event=>{
-        const input=event.currentTarget;
-        const value=Number(input.value);
-        if(input.validity.badInput||!input.validity.valid||!Number.isSafeInteger(value)){input.value=qty;return;}
-        const updated=setCatalogueQuantity(parts,entry,value,phase,catalogue);
-        if(updated!==parts)onChange(updated);
-       },
-       onKeyDown:event=>{if(event.key==="Enter"){event.preventDefault();event.currentTarget.blur();}}
-      }):qty)
+     const count=Number(qty)||0;
+     const change=value=>{
+      const updated=setCatalogueQuantity(parts,entry,value,phase,catalogue);
+      if(updated!==parts)onChange(updated);
+     };
+     const label=description+" ("+ref+", "+partNo+")";
+     const stepStyle={width:32,height:36,padding:0,border:"1px solid #acc1d1",borderRadius:5,background:"#edf5fa",color:"#054978",fontSize:19,cursor:"pointer"};
+     const bg=count?"#e2f5ee":"#fff";
+     return React.createElement("tr",{key:ref+":"+partNo,style:{background:bg}},
+      React.createElement("td",{style:{...cell,position:"sticky",left:0,background:bg}},onChange?
+       React.createElement("div",{style:{display:"flex",alignItems:"center",gap:4}},
+        React.createElement("input",{type:"checkbox",checked:count>0,"aria-label":"Kies "+label,style:{width:21,height:21,margin:0},onChange:e=>change(e.target.checked?1:0)}),
+        React.createElement("button",{type:"button",style:stepStyle,disabled:!count,"aria-label":"Minder "+label,onClick:()=>change(count-1)},"−"),
+        React.createElement("input",{type:"text",inputMode:"numeric",placeholder:"0",value:qty,
+         style:{width:48,height:36,boxSizing:"border-box",textAlign:"center",padding:2,fontSize:16},
+         "aria-label":(phase==="after"?"Aantal vervangen ":"Aantal nodig ")+label,
+         onChange:e=>{const v=e.target.value;if(/^\d*$/.test(v))change(Number(v));},
+         onKeyDown:e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur();}}}),
+        React.createElement("button",{type:"button",style:stepStyle,"aria-label":"Meer "+label,onClick:()=>change(count+1)},"+")
+       ):qty),
+      ...[ref,description,partNo,note].map((value,i)=>React.createElement("td",{key:i,style:cell},value))
      );
     }))
    )
