@@ -4298,7 +4298,7 @@ function WorkshopUpdate({allow,saving,flush}){
  React.createElement("span",null,error||"Nieuwe versie beschikbaar"),
  React.createElement("button",{type:"button",disabled:busy||saving,onClick:refresh,style:{padding:"8px 12px",borderRadius:6,border:0,color:"#103858",fontWeight:700,background:"white",cursor:"pointer"}},busy||saving?"Opslaan…":"App vernieuwen")),document.body);
 }
-function WorkshopMailPreview({jobs}){
+function WorkshopMailPreview({jobs,reload}){
 // Input: plain text from Outlook after HTML-to-text conversion.
 // Parse the entire block before writing anything. Never guess a report phase.
 const parts = new Map([
@@ -4313,20 +4313,20 @@ function parseWorkshopMail(body) {
   // Ignore only known sign-offs after the order block. Never drop later orders.
   const footer = lines.findIndex((line,i)=>i>=3 && /^(?:Dit is een test van de nieuwe werkplaatsapp\. Geen actie nodig\.|Please note: Our office is closed\b|Met vriendelijke groet\b|With kind regards\b|Kind regards\b)/i.test(line));
   if (footer>=0) {
-    if(lines.slice(footer).some(line=>/R-[a-z0-9-]+|\b\d{8}\b|\b\d+\s*[x×]\s/i.test(line))) throw Error("Controleer orderregels na de afsluiting");
+    if(lines.slice(footer).some(line=>/R-[a-z0-9-]+|PR[ ._-]?\d{8}|\b\d{8}\b|\b\d+\s*[x×]\s/i.test(line))) throw Error("Controleer orderregels na de afsluiting");
     lines.length=footer;
   }
   const ship = /^(.+?) [-–—] ([\w./-]+(?: [\w./-]+)*)$/.exec(lines[1] || "");
   if (!ship || lines.length < 3) throw Error("Controleer schip, motortype en orderregels");
-  const seen = new Set();
+  
   return lines.slice(2).map((line,i)=>{
-    const row = /^(R-[A-Z0-9-]+) (\d{8}) (\d{1,3})\s*[x×] (.+)$/i.exec(line);
+    const row = /^(?:(R-[A-Z0-9-]+) )?(PR[ ._-]?\d{8}(?:[ ./_-]?\d{1,4})?|\d{8}) (\d{1,3})\s*[x×] (.+)$/i.exec(line);
     if (!row || +row[3]<1 || +row[3]>100 || !parts.has(row[4].toLowerCase()))
       throw Error("Controleer regel "+(i+3));
-    const [,reference,number,count,part] = row;
-    if (seen.has(number)) throw Error("Dubbel ordernummer "+number);
-    seen.add(number);
-    return {schip_klant:ship[1],motortype:ship[2],reference,number,
+    const [,reference="",number,count,part] = row;
+    
+    
+    return {schip_klant:ship[1],motortype:ship[2],reference,number:normalize(number),
       aantal:Number(count),onderdeel:parts.get(part.toLowerCase()),original:line};
   });
 }
@@ -4335,28 +4335,79 @@ function parseWorkshopMail(body) {
  const h=React.createElement;
  const [body,setBody]=useState("");
  const [open,setOpen]=useState(false);
- const existing=new Set(jobs.map(j=>String(j.order_nummer).trim()));
+
+ function normalize(value){
+  const n=String(value).trim().toUpperCase().replace(/[\s._/-]/g,"");
+  return n.replace(/^(PR\d{8})(\d{1,4})$/,"$1 $2");
+ }
+ const types={
+ "Cilindervoeringen":["voeringen_voor","voeringen_na"],"Zuigers":["zuiger_voor","zuiger_na"],
+ "Cilinderkoppen":["cilinderkop","cilinderkop_overhaul_niet_yanmar"],"Koelwaterpomp":["koel_water_pomp_inspectie"],
+ "Drijfstangen":["connecting_rod_before","connecting_rod_after"],"Verstuivers":["verstuivers_voor"],"Brandstofpompen":["brandstof_pompen_voor","brandstof_pompen_na"]};
+ const [choices,choose]=useState({}),[busy,wait]=useState(false),[message,notify]=useState(""),[done,mark]=useState([]);
+ const existing=new Set([...jobs.map(j=>normalize(j.order_nummer)),...done]);
  let rows=[],error="";
+ function change(v){setBody(v);choose({});notify("")}
  if(body.trim())try{
-   rows=parseWorkshopMail(body);
-   if(!rows.length)error="Begin de mail met ‘Word verwacht’ op een eigen regel.";
+  rows=parseWorkshopMail(body);
+  if(!rows.length)error="Zet Word verwacht op de eerste regel van het bericht.";
  }catch(e){error=e.message}
+ const seen=new Map(),batch=[];
+ const test=/TEST VESSEL|R-TEST|Dit is een test van de nieuwe werkplaatsapp|9999900[123]/i.test(body);
+ rows.forEach((r,i)=>{
+  const opts=types[r.onderdeel];
+  r.kind=choices[i]||opts[0];
+  const prior=seen.get(r.number);
+  if(test)r.note="Testbericht";
+  else if(existing.has(r.number))r.note="Bestaat al";
+  else if(prior){
+    r.note="Dubbel";
+    if(prior.original!==r.original||prior.kind!==r.kind)error="Verschillende regels voor "+r.number+". Controleer het ordernummer.";
+  }else{
+    seen.set(r.number,r);
+    if(r.kind==="cilinderkop"&&!canonicalYanmarCylinderHeadType(r.motortype))error="Controleer het Yanmar-type of kies niet-Yanmar.";
+    r.note="Nieuw";batch.push(r);
+  }
+ });
+ async function create(){
+  if(busy||error||!batch.length||test)return;
+  wait(true);notify("");
+  try{
+   const data=batch.map(r=>{
+    let blank=null;
+    if(isCilinderkopKlustype(r.kind))blank=kopToRow(makeCylinderHeadLimits(1,r.motortype),null);
+    if(isZuigerKlustype(r.kind))blank=makeZuigerRapport(1);
+    if(isDrijfstangKlustype(r.kind))blank=makeDrijfstangRapport(1,r.kind==="connecting_rod_after"?"after":"before");
+    const {number,reference,onderdeel,motortype,schip_klant,aantal,kind}=r;
+    return {number,reference,onderdeel,motortype,schip_klant,aantal,kind,blank};
+   });
+   const result=await sb("rpc/import_workshop_orders",{method:"POST",body:JSON.stringify({batch:data})});
+   mark(prev=>prev.concat(result.created,result.skipped));
+   notify(result.created.length+" aangemaakt · "+(rows.length-result.created.length)+" overgeslagen. "+result.created.join(", "));
+   reload();
+  }catch(e){notify("Import niet bevestigd. Controleer het overzicht voordat je opnieuw probeert. "+e.message.slice(0,160))}
+  finally{wait(false)}
+ }
  const action={padding:"8px 12px",border:"1px solid #bcccd7",borderRadius:6,background:"#fff",color:"#174564",fontWeight:600,cursor:"pointer"};
  const cell={padding:"9px 10px",textAlign:"left",borderBottom:"1px solid #dfe7ed",whiteSpace:"nowrap"};
  return h("section",{style:{marginBottom:14}},
-  h("button",{type:"button",style:action,"aria-expanded":open,onClick:()=>setOpen(!open)},open?"E-mailproef sluiten":"E-mailproef"),
+  h("button",{type:"button",disabled:busy,style:action,"aria-expanded":open,onClick:()=>setOpen(!open)},open?"E-mailimport sluiten":"E-mailimport"),
   open&&h("div",{style:{background:"#fff",border:"1px solid #d2dfe8",padding:16,borderRadius:8,marginTop:10}},
    h("strong",null,"Werkopdrachten uit een e-mail controleren"),
-   h("p",{style:{fontSize:14}},"Plak de tekst uit Outlook of bekijk het testbericht. Deze proef maakt geen werkorders aan."),
-   h("textarea",{"aria-label":"Tekst uit Outlook",value:body,onChange:e=>setBody(e.target.value),rows:7,style:{padding:10,width:"100%",boxSizing:"border-box",resize:"vertical",borderRadius:5,border:"1px solid #aebdcb"}}),
-   h("div",{style:{display:"flex",gap:10,marginTop:8}},h("button",{type:"button",style:action,onClick:()=>setBody("Word verwacht,\n\nTEST VESSEL – EY22\n\nR-TEST001    99999001    6x liners\nR-TEST002    99999002    6x pistons\nR-TEST003    99999003    6x cyl head\n\nDit is een test van de nieuwe werkplaatsapp. Geen actie nodig.")},"Testbericht laden"),h("button",{type:"button",style:action,onClick:()=>setBody("")},"Wissen")),
+   h("p",{style:{fontSize:14}},"Plak en bewerk de mail hieronder. Begin met Word verwacht. Gebruik bijvoorbeeld R-ABC001 26152012 6x liners of PR25000000 28 6x liners. Controleer de rapportkeuze vóór aanmaken."),
+   h("textarea",{"aria-label":"Tekst uit Outlook",disabled:busy,value:body,onChange:e=>change(e.target.value),rows:7,style:{padding:10,width:"100%",boxSizing:"border-box",resize:"vertical",borderRadius:5,border:"1px solid #aebdcb"}}),
+   h("div",{style:{display:"flex",gap:10,marginTop:8}},h("button",{type:"button",disabled:busy,style:action,onClick:()=>change("Word verwacht,\n\nTEST VESSEL – EY22\n\nR-TEST001    99999001    6x liners\nR-TEST002    99999002    6x pistons\nR-TEST003    99999003    6x cyl head\n\nDit is een test van de nieuwe werkplaatsapp. Geen actie nodig.")},"Testbericht laden"),h("button",{type:"button",disabled:busy,style:action,onClick:()=>change("")},"Wissen")),
    error&&h("p",{role:"alert",style:{color:"#9a311e"}},error),
+   message&&h("p",{role:"status"},message),
    rows.length>0&&h("div",null,
-    h("p",{role:"status"},rows[0].schip_klant+" · "+rows[0].motortype+" · "+rows.length+" orderregels · "+rows.reduce((n,r)=>n+r.aantal,0)+" onderdelen"),
+    h("p",null,rows[0].schip_klant+" · "+rows[0].motortype+" · "+rows.length+" orderregels · "+rows.reduce((n,r)=>n+r.aantal,0)+" onderdelen"),
     h("div",{style:{overflowX:"auto"}},h("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:14}},
-     h("thead",{style:{background:"#eff5f8"}},h("tr",null,...["Ordernummer","Klantreferentie","Aantal","Onderdeel","Controle"].map(t=>h("th",{key:t,style:cell},t)))),
-     h("tbody",null,...rows.map(r=>h("tr",{key:r.number},...[r.number,r.reference,r.aantal,r.onderdeel,existing.has(r.number)?"Al in het overzicht":"Voorbeeld"].map((v,i)=>h("td",{style:cell,key:i},v))))))),
-    h("p",{style:{fontSize:12}},"Controle op basis van de geladen werkopdrachten, inclusief het archief."))));
+     h("thead",{style:{background:"#eff5f8"}},h("tr",null,...["Ordernummer","Klantreferentie","Aantal","Onderdeel","Rapport","Controle"].map(t=>h("th",{key:t,style:cell},t)))),
+     h("tbody",null,...rows.map((r,i)=>h("tr",{key:i},...[r.number,r.reference||"—",r.aantal,r.onderdeel,
+      h("select",{disabled:busy||test||r.note==="Bestaat al","aria-label":"Rapport "+r.number,value:r.kind,onChange:e=>choose({...choices,[i]:e.target.value}),style:action},
+       ...types[r.onderdeel].map(t=>h("option",{key:t,value:t},t==="cilinderkop"?"Yanmar":t.includes("niet_yanmar")?"Niet-Yanmar":t.endsWith("inspectie")?"Inspectie":/(_na|_after)$/.test(t)?"AFTER":"BEFORE"))),r.note].map((v,j)=>h("td",{style:cell,key:j},v))))))),
+    test?h("p",null,"Testbericht · aanmaken uitgeschakeld."):h("button",{type:"button",disabled:busy||!!error||!batch.length,onClick:create,style:{...action,marginTop:14,background:busy||error||!batch.length?"#677689":"#075c92",color:"white"}},busy?"Bezig…":"Werkopdrachten aanmaken ("+batch.length+")")
+   )));
 }
 function activeJobs(jobs){
  return jobs.map(job=>({...job,werkorders:(job.werkorders||[]).filter(w=>!w.archived_at)}))
@@ -5383,7 +5434,7 @@ function App() {
         React.createElement("option",{value:"ordernummer"},"Ordernummer-jobs")
       )
     ));
-    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg,color:palette.ink}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:1100,margin:"0 auto"}},React.createElement("div",{style:{display:"flex",gap:10,alignItems:"center",marginBottom:18}},React.createElement("h1",{style:{fontSize:21,margin:0}},"Job Orders"),React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Manage Job Types",()=>setView("klustypen")),React.createElement("button",{onClick:()=>setView("nieuwe_werkopdracht"),style:{padding:"10px 14px",border:0,borderRadius:6,background:palette.accent,color:"white",fontWeight:700,cursor:"pointer"}},"+ New Job Order"))),ErrorBanner,React.createElement(WorkshopMailPreview,{jobs:werkopdrachten}),archivePanel,jobFilter,approvedList,!zichtbareWerkopdrachten.length&&!loadError&&React.createElement("p",{style:{color:"#606660"}},"Geen werkopdrachten voor deze selectie."),React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:12}},zichtbareWerkopdrachten.map(wop=>React.createElement("div",{key:wop.id,className:"nv-work-card",style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:16}},React.createElement("div",{style:{display:"flex",alignItems:"center",gap:10,marginBottom:10}},React.createElement("b",null,wop.order_nummer),React.createElement("span",null,wop.schip_klant),React.createElement("span",{style:{color:"#777"}},wop.datum),heeftVolledigeRechten(monteurNaam)&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}},React.createElement("button",{type:"button",onClick:()=>bewerkWerkopdracht(wop),style:{border:`1px solid ${palette.line}`,color:palette.ink,background:"#fff",borderRadius:5,padding:"6px 9px",cursor:"pointer"}},"Werkopdracht wijzigen"),React.createElement("button",{onClick:()=>verwijderWerkopdracht(wop),style:{border:"1px solid #d9483a",color:"#d9483a",background:"#fff",borderRadius:5,padding:"6px 9px",cursor:"pointer"}},"Delete"))),React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:6}},(wop.werkorders||[]).map(wor=>React.createElement("button",{key:wor.id,onClick:()=>openWerkorder(wor,wop),style:{display:"flex",gap:10,alignItems:"center",padding:"9px 10px",borderRadius:5,border:`1px solid ${palette.line}`,background:"#fafaf7",cursor:"pointer"}},React.createElement("b",null,getKlustypeNaam(wor.klustype)),React.createElement("span",null,wor.motortype==="-"?"":wor.motortype),React.createElement("span",null,(Array.isArray(wor.assigned_monteurs)&&wor.assigned_monteurs.length?wor.assigned_monteurs.join(", "):(wor.monteur||"not yet assigned"))),wor.uitgevoerd&&React.createElement("span",{style:{color:"#3f7a4f",fontWeight:700}},"✓ completed"),React.createElement("span",{style:{marginLeft:"auto"}},React.createElement(StatusBadge,{status:wor.status}))))))))));
+    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg,color:palette.ink}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:1100,margin:"0 auto"}},React.createElement("div",{style:{display:"flex",gap:10,alignItems:"center",marginBottom:18}},React.createElement("h1",{style:{fontSize:21,margin:0}},"Job Orders"),React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Manage Job Types",()=>setView("klustypen")),React.createElement("button",{onClick:()=>setView("nieuwe_werkopdracht"),style:{padding:"10px 14px",border:0,borderRadius:6,background:palette.accent,color:"white",fontWeight:700,cursor:"pointer"}},"+ New Job Order"))),ErrorBanner,React.createElement(WorkshopMailPreview,{jobs:werkopdrachten,reload:loadOverzicht}),archivePanel,jobFilter,approvedList,!zichtbareWerkopdrachten.length&&!loadError&&React.createElement("p",{style:{color:"#606660"}},"Geen werkopdrachten voor deze selectie."),React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:12}},zichtbareWerkopdrachten.map(wop=>React.createElement("div",{key:wop.id,className:"nv-work-card",style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:16}},React.createElement("div",{style:{display:"flex",alignItems:"center",gap:10,marginBottom:10}},React.createElement("b",null,wop.order_nummer),React.createElement("span",null,wop.schip_klant),React.createElement("span",{style:{color:"#777"}},wop.datum),heeftVolledigeRechten(monteurNaam)&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:6,flexWrap:"wrap"}},React.createElement("button",{type:"button",onClick:()=>bewerkWerkopdracht(wop),style:{border:`1px solid ${palette.line}`,color:palette.ink,background:"#fff",borderRadius:5,padding:"6px 9px",cursor:"pointer"}},"Werkopdracht wijzigen"),React.createElement("button",{onClick:()=>verwijderWerkopdracht(wop),style:{border:"1px solid #d9483a",color:"#d9483a",background:"#fff",borderRadius:5,padding:"6px 9px",cursor:"pointer"}},"Delete"))),React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:6}},(wop.werkorders||[]).map(wor=>React.createElement("button",{key:wor.id,onClick:()=>openWerkorder(wor,wop),style:{display:"flex",gap:10,alignItems:"center",padding:"9px 10px",borderRadius:5,border:`1px solid ${palette.line}`,background:"#fafaf7",cursor:"pointer"}},React.createElement("b",null,getKlustypeNaam(wor.klustype)),React.createElement("span",null,wor.motortype==="-"?"":wor.motortype),React.createElement("span",null,(Array.isArray(wor.assigned_monteurs)&&wor.assigned_monteurs.length?wor.assigned_monteurs.join(", "):(wor.monteur||"not yet assigned"))),wor.uitgevoerd&&React.createElement("span",{style:{color:"#3f7a4f",fontWeight:700}},"✓ completed"),React.createElement("span",{style:{marginLeft:"auto"}},React.createElement(StatusBadge,{status:wor.status}))))))))));
   }
 
   if(mode==="controle"&&view==="overzicht"){
