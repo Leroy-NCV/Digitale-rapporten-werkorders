@@ -23,3 +23,22 @@ export function parseWorkshopMail(body) {
       aantal:Number(count),onderdeel:parts.get(part.toLowerCase()),original:line};
   });
 }
+
+// Call only from the authenticated Sent Items reader. Configure addresses
+// server-side, never from message content. No writes in pilot mode.
+export function previewSentMail(message, config, existingNumbers = []) {
+  const clean = s => String(s || "").trim().toLowerCase();
+  const address = person => clean(person?.emailAddress?.address);
+  const from = clean(config.sender), to = clean(config.recipient);
+  if (!from || !to || message.isDraft !== false ||
+      address(message.from) !== from || address(message.sender) !== from ||
+      !message.toRecipients?.some(p=>address(p) === to)) return [];
+  if (clean(message.body?.contentType) !== "text") throw Error("Platte tekst vereist");
+  const existing = new Set(Array.from(existingNumbers, n=>String(n).trim()));
+  return parseWorkshopMail(message.body.content).map(row=>({
+    actie:existing.has(row.number) ? "overslaan" : "voorbeeld",
+    werkopdracht:{order_nummer:row.number,schip_klant:row.schip_klant,status:"verwacht"},
+    werkorder:{motortype:row.motortype,aantal_koppen:row.aantal,
+      werkbeschrijving:row.aantal+"x "+row.onderdeel+"\nKlantreferentie: "+row.reference}
+  }));
+}
