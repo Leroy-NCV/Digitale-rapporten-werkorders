@@ -1830,6 +1830,22 @@ const catalogueEngineFamily=value=>catalogueEngineCode(value).match(/^\d*(EY\d+|
 function oemCatalogueModels(row){
  return [...new Set((row.engine_aliases||[]).filter(model=>!/^Yanmar /i.test(model)))];
 }
+function completeM220Descriptions(data,template){
+ if(!template||!data)return data;
+ const next={...data};
+ for(const phase of ["before","after"]){
+  const list=data[phase]?.parts;
+  if(!Array.isArray(list))continue;
+  next[phase]={...data[phase],parts:list.map(p=>{
+   if(p.catalogueCode!==template.code)return p;
+   const item=template.parts.find(x=>String(x.ref)===String(p.catalogueRef));
+   if(!item?.partNo||!item.description||(p.partNo&&p.partNo!==item.partNo))return p;
+   if(p.description&&p.description!=="M220 · fig. 22 · positie "+p.catalogueRef&&p.description!==({"1":"Complete cilinderkop","2":"Complete cilinderkop","3":"Complete cilinderkop","4":"Complete cilinderkop C7000","5":"Complete cilinderkop nooduitvoering","6":"Inlaatklep","7":"Inlaatzitting","8":"Klepgeleider inlaat","9":"Uitlaatklep","10":"Uitlaatklep","11":"Uitlaatklep","12":"Uitlaatzitting","13":"Uitlaatzitting","14":"O-ring","15":"O-ring","16":"Klepgeleider uitlaat","17":"Klepsteelafdichting","18":"Klepspie 16","19":"Buitenste klepveer (A)","20":"Binnenste klepveer (B)","21":"Kleprotator 16 × 62","22":"Klepveerschotel","23":"Tapeind","24":"Moer M16","25":"Tapeind M12 × 65","26":"Moer M12","27":"Tapeind","28":"Tapeind M16 × 175","29":"Moer M16","30":"Tapeind M12 × 40","31":"Moer M12","32":"Schroefplug PT 3/8","33":"Schroefplug PT 1/4","34":"Zandafvoerplug","35":"Afdichtring 22","36":"Tapeind M12 × 30","37":"Dopmoer M12","38":"Plug","39":"Afdichtring 33","40":"Pen","41":"Verstuiverklem","42":"Ring 27","43":"Deksel compleet","44":"Kap","45":"Afstandsbus","46":"Houder indicateurkraan","47":"Ring","48":"Blinddeksel","49":"Bout M8 × 12","50":"Pakking","6-1":"Inlaatklep, revisie","9-1":"Uitlaatklep, revisie","10-1":"Uitlaatklep, revisie","13-1":"Uitlaatzitting, revisie","17-1":"Klepsteelafdichting, revisie 1991","17-2":"Klepsteelafdichting, revisie","18-1":"Klepspieset 16, revisie 1993","32-1":"Schroefplug PT 3/8, revisie","33-1":"Schroefplug PT 1/4, revisie"})[p.catalogueRef])return p;
+   return {...p,partNo:item.partNo,description:item.description,remark:(p.remark||"").replace(" · OEM-nummer en uitvoering controleren vóór bestelling","")};
+  })};
+ }
+ return next;
+}
 function databasePartsCatalogue(row,model){
  const ref=row.source_ref.match(/^Figuur (\d+), PDF p\. ([\d–-]+), kolom ([A-F]+)/);
  return {
@@ -2170,7 +2186,7 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
    ),
    React.createElement("div",{style:{flex:"2 1 430px",minWidth:0,overflowX:"auto"}},
    React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:12}},
-    React.createElement("thead",null,React.createElement("tr",null,...[phase==="after"?"Aantal vervangen":"Aantal nodig","Pos.","Onderdeel","OEM-nummer","Toepassing"].map((label,i)=>React.createElement("th",{key:i,style:cell},label)))),
+    React.createElement("thead",null,React.createElement("tr",null,...[phase==="after"?"Aantal vervangen":"Aantal nodig","Pos. en omschrijving","Toepassing"].map((label,i)=>React.createElement("th",{key:i,style:cell},label)))),
     React.createElement("tbody",null,...catalogue.parts.map(entry=>{
      const [ref,partNo,description,,note]=entry;
      const qty=parts[cataloguePartIndex(parts,ref,partNo,catalogue)]?.qty||"";
@@ -2194,7 +2210,10 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
          onKeyDown:e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur();}}}),
         React.createElement("button",{type:"button",style:stepStyle,"aria-label":"Meer "+label,onClick:()=>change(count+1)},"+")
        ):qty),
-      ...[ref,description,partNo,note].map((value,i)=>React.createElement("td",{key:i,style:cell},value))
+      React.createElement("td",{style:{...cell,minWidth:112,overflowWrap:"anywhere"}},
+       React.createElement("strong",{style:{display:"block",fontSize:13}},ref+" · "+(description||"Omschrijving ontbreekt")),
+       React.createElement("span",{style:{display:"block",marginTop:4,color:"#355771"}},partNo||"OEM-nummer controleren")),
+      React.createElement("td",{style:cell},note)
      );
     }))
    )
@@ -4863,7 +4882,17 @@ function App() {
         const rows=await sb(`cilinderkop_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         const loadedKoppen=(rows||[]).map(row=>restoreCylinderHeadLimits(rowToKop(row),opened.motortype));
         setKoppen(loadedKoppen);
-        setKopKlantData(normaliseKopCustomerData(loadedKoppen,wo.cilinderkop_klantdata||{},wo.motortype));
+        let customer=wo.cilinderkop_klantdata||{};
+        if(/M[ -]?220/i.test(wo.motortype||"")&&!wo.archived_at){
+          const code="yanmar_oem_cilinderkop_g22001_22_1";
+          const [current]=await sb("parts_templates?select=code,manufacturer,engine_type,engine_aliases,report_codes,component,title,source_file,source_ref,source_page,parts,notes,exact_parts&actief=eq.true&code=eq."+code,{cache:"no-store"});
+          if(current){
+            const template=englishTemplateMetadata(current);
+            setPartsTemplates(prev=>prev.some(t=>t.code===code)?prev.map(t=>t.code===code?template:t):[...prev,template]);
+            if(["open","teruggestuurd"].includes(wo.status))customer=completeM220Descriptions(customer,template);
+          }
+        }
+        setKopKlantData(normaliseKopCustomerData(loadedKoppen,customer,wo.motortype));
       }else if(isZuigerKlustype(wo.klustype)){
         let rows=await sb(`zuiger_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         if(!rows || !rows.length){
