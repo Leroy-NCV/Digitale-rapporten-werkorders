@@ -3863,10 +3863,39 @@ function geldigAantalCilindervoeringen(aantal) {
   const count=Number(aantal);
   return Number.isInteger(count)&&count>=1&&count<=100;
 }
+function linerReportCount(wo){
+ return wo?.rapport_template_code===CYLINDER_LINER_COUNT_TEMPLATE&&geldigAantalCilindervoeringen(wo.aantal_koppen)?Number(wo.aantal_koppen):6;
+}
+async function linerAfterSeed(job,count){
+ const order=String(job?.order_nummer||"").trim();
+ const norm=value=>String(value||"").replace(/\s+/g,"").toUpperCase();
+ const ship=norm(job?.schip_klant);
+ if(!order||!ship||!geldigAantalCilindervoeringen(count))return {};
+ const jobs=await sb("werkopdrachten?select=id,schip_klant,werkorders!inner(id,aantal_koppen,rapport_template_code,component_rapporten(rapport_type,data))&werkorders.klustype=eq.voeringen_voor&order_nummer=eq."+encodeURIComponent(order),{cache:"no-store"});
+ const sources=(jobs||[]).filter(j=>norm(j.schip_klant)===ship).flatMap(j=>(j.werkorders||[]).map(w=>({...w,same:j.id===job.id})));
+ const local=sources.filter(w=>w.same);
+ const candidates=local.length?local:sources;
+ if(candidates.length>1)return {warning:"Meerdere BEFORE-rapporten gevonden. Controleer de markeringen handmatig."};
+ const source=candidates[0];
+ if(!source)return {};
+ const reports=(source.component_rapporten||[]).filter(r=>r.rapport_type==="voeringen_voor");
+ if(reports.length!==1)return {warning:"Geen uniek BEFORE-rapport met markeringen gevonden."};
+ const rows=reports[0].data?.cylinderLiners?.cylinders||[];
+ const limit=linerReportCount(source);
+ const cylinders=Array.from({length:Number(count)},(_,i)=>{
+  const remark=i<limit?rows[i]?.remark:null;
+  return typeof remark==="string"&&remark.trim()?{remark}:{};
+ });
+ return cylinders.some(c=>c.remark)?{data:{cylinderLiners:{cylinders}}}:{};
+}
+function linerAfterRow(wo,seed){
+ return {werkorder_id:wo.id,nummer:1,fase:"after",rapport_type:"voeringen_na",template_code:wo.rapport_template_code||null,markering:"",
+ data:{illustration_image:"",illustration_caption:"",source_ref:"",...seed.data},onderdelen:[],remarks:""};
+}
 function CylinderLinerProtocol({report,werkorder,onChange,readonly=false}) {
  const type=report?.rapport_type;
  if(!isCilindervoeringKlustype(type))return null;
- const count=werkorder?.rapport_template_code===CYLINDER_LINER_COUNT_TEMPLATE&&geldigAantalCilindervoeringen(werkorder.aantal_koppen)?Number(werkorder.aantal_koppen):6;
+ const count=linerReportCount(werkorder);
  const d=report?.data?.cylinderLiners||{};
  const change=(i,key,val)=>{
   if(readonly||!onChange)return;
@@ -4958,6 +4987,7 @@ function App() {
     if(isLiner&&!geldigAantalCilindervoeringen(worDraft.aantal)){setLoadError("Vul een heel aantal cilindervoeringen in van 1 tot en met 100.");return;}
     try{
       const kt=getKlustype(worDraft.klustype);
+      const seed=worDraft.klustype==="voeringen_na"?await linerAfterSeed(huidigeWerkopdracht,worDraft.aantal):null;
       const [createdWO]=await sb("werkorders",{method:"POST",body:JSON.stringify({
         werkopdracht_id:huidigeWerkopdracht.id, klustype:worDraft.klustype, motortype:worDraft.motortype || "-", rapport_template_code: isLiner?CYLINDER_LINER_COUNT_TEMPLATE:isMotortypeTemplateKlustype(worDraft.klustype)&&worDraft.rapportTemplateCode!=="__manual__"?(worDraft.rapportTemplateCode||null):null, monteur:"", assigned_monteurs:[], rapport_monteurs:[],
         aantal_koppen:(isLiner||isCilinderkopKlustype(worDraft.klustype)||isZuigerKlustype(worDraft.klustype)||isDrijfstangKlustype(worDraft.klustype)||String(worDraft.klustype).startsWith("brandstof_pomp"))?(Number(worDraft.aantal)||1):1, werkbeschrijving:worDraft.werkbeschrijving, rapport_type:kt?.rapport_type||worDraft.klustype||"generiek"
@@ -4980,6 +5010,11 @@ function App() {
         const fase=worDraft.klustype==="krukas_na"?"after":worDraft.klustype==="krukas_voor"?"before":"inspection"; const k=makeKrukasRapport(fase);
         await sb("krukas_rapporten",{method:"POST",body:JSON.stringify({werkorder_id:createdWO.id,...k})});
       }
+      if(seed?.data){
+        try{await sb("component_rapporten",{method:"POST",body:JSON.stringify(linerAfterRow(createdWO,seed))});}
+        catch(e){setLoadError("Werkorder aangemaakt. Bij het openen probeert de app de markeringen opnieuw over te nemen.");}
+      }
+      if(seed?.warning)setLoadError("Werkorder aangemaakt. "+seed.warning);
       setToegevoegdeWerkorders(p=>[...p,createdWO]);
       setWorDraft({klustype:worDraft.klustype,motortype:"",rapportTemplateCode:"",monteurs:[],aantal:1,werkbeschrijving:getWerkbeschrijving(worDraft.klustype)});
     }catch(e){setLoadError(e.message)}
@@ -5035,7 +5070,9 @@ function App() {
       }
       let compRows=await sb(`component_rapporten?werkorder_id=eq.${wo.id}&rapport_type=eq.${encodeURIComponent(wo.klustype)}&select=*&order=created_at.asc&limit=1`);
       if(!compRows||!compRows.length){
-        compRows=await sb("component_rapporten",{method:"POST",body:JSON.stringify({
+        const seed=wo.klustype==="voeringen_na"&&!wo.archived_at&&["open","teruggestuurd"].includes(wo.status)?await linerAfterSeed(werkopdrachtInfo,linerReportCount(wo)):null;
+        if(seed?.warning)setLoadError(seed.warning);
+        compRows=await sb("component_rapporten",{method:"POST",body:JSON.stringify(seed?linerAfterRow(wo,seed):{
           werkorder_id:wo.id,nummer:1,fase:wo.klustype.endsWith("_na")||wo.klustype.endsWith("_after")?"after":wo.klustype.endsWith("_voor")||wo.klustype.endsWith("_before")?"before":"inspection",
           rapport_type:wo.klustype,template_code:wo.rapport_template_code||null,markering:"",
           data:{illustration_image:"",illustration_caption:"",source_ref:""},onderdelen:[],remarks:""
