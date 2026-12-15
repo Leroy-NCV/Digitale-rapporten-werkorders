@@ -2941,7 +2941,7 @@ function NonYanmarInspectionPages({kop,model,phase="before"}){
  }
  return React.createElement("div",{className:"manufacturer-approved-inspection"},...pages.map((page,index)=>React.createElement("section",{key:index,className:"manufacturer-measurement-page",style:{pageBreakBefore:index?"always":"auto",breakBefore:index?"page":"auto",margin:0,padding:"7mm 0",minHeight:"245mm",display:"flex",flexDirection:"column",color:"#24394b",fontFamily:"Arial,sans-serif",boxSizing:"border-box"}},
   React.createElement("div",{style:{fontSize:18,fontWeight:700,color:"#233c53",marginBottom:5}},"Cylinder Head Inspection Report"),
-  React.createElement("div",{style:{fontSize:10,color:"#43556b",marginBottom:12}},model+" · Cylinder head No. "+kop.nummer+" · "+phase.toUpperCase()),
+  React.createElement("div",{style:{fontSize:10,color:"#43556b",marginBottom:12}},model+" · Cylinder head No. "+kop.nummer+(headMarking(kop,phase)?" · "+headMarking(kop,phase):"")+" · "+phase.toUpperCase()),
   React.createElement("h2",{style:{fontSize:13,color:"#233c53",paddingBottom:6,borderBottom:"1px solid #d7e0e7"}},page.title),
   ...page.content,
   React.createElement("div",{style:{borderTop:"1px solid #d7e0e7",marginTop:"auto",paddingTop:6,fontSize:8,color:"#43556b"}},"Nicoverken | "+model+" | Cylinder head No. "+kop.nummer+" | "+phase.toUpperCase()+" · "+(index+1)+" / "+pages.length)
@@ -2969,6 +2969,7 @@ function CustomerCylinderHeadReport(props){
       React.createElement("tr",null,React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"O/ref"),React.createElement("td",{style:cell},(werkorder.werkopdracht&&werkorder.werkopdracht.order_nummer||"")+" ("+phase+")"),React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"Engine type"),React.createElement("td",{style:cell},werkorder.motortype==="-"?"":isYanmarEY18(werkorder.motortype)?"EY18":werkorder.motortype)),
       React.createElement("tr",null,React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"Technician"),React.createElement("td",{style:cell},werkorderMonteursTekst(werkorder)||""),React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"Subject"),React.createElement("td",{style:cell},"Cylinder head Assy, "+String(koppen.length).padStart(2,"0")+" pc."))
     )),
+    koppen.some(k=>headMarking(k,phase))&&React.createElement("div",{style:{fontSize:10,marginBottom:"3mm",overflowWrap:"anywhere"}},"Cylinder head markings: ",koppen.filter(k=>headMarking(k,phase)).map(k=>"No. "+k.nummer+" — "+headMarking(k,phase)).join(" · ")),
     isNonYanmar&&React.createElement(KopMatrixTable,{data:p,heads:koppen,phase:phase,editable:false}),
     React.createElement("div",{className:"cylinder-head-measurements",style:{pageBreakBefore:"always",marginTop:"4mm"}},
       React.createElement("h2",{style:{fontSize:12}},phase==="before"?"BEFORE — Workshop Inspection & Measurements":"AFTER — Assembly, Testing & Inspection Measurements"),
@@ -3862,6 +3863,33 @@ const CYLINDER_LINER_COUNT_TEMPLATE="cylinder_liner_variable_count";
 function geldigAantalCilindervoeringen(aantal) {
   const count=Number(aantal);
   return Number.isInteger(count)&&count>=1&&count<=100;
+}
+function headMarking(k,phase){
+ const first=k.assembly?.[0];
+ return (phase==="after"?first?.afterMarking:null)??first?.beforeMarking??"";
+}
+async function afterIdentifiers(job,type){
+ const piston=type==="zuiger_na";
+ if(!piston&&type!=="connecting_rod_after")return {};
+ const order=String(job?.order_nummer||"").trim();
+ const norm=s=>String(s||"").replace(/\s+/g,"").toUpperCase();
+ const ship=norm(job?.schip_klant);
+ if(!order||!ship)return {};
+ const table=piston?"zuiger_rapporten":"drijfstang_rapporten";
+ const filter=piston?"in.(zuiger_voor,zuiger)":"eq.connecting_rod_before";
+ const jobs=await sb("werkopdrachten?select=id,schip_klant,werkorders!inner(id,"+table+"(nummer,markering,remarks))&werkorders.klustype="+filter+"&order_nummer=eq."+encodeURIComponent(order),{cache:"no-store"});
+ const sources=(jobs||[]).filter(j=>norm(j.schip_klant)===ship).flatMap(j=>(j.werkorders||[]).map(w=>({...w,same:j.id===job.id})));
+ const local=sources.filter(w=>w.same),matches=local.length?local:sources;
+ const warning="Meerdere BEFORE-rapporten gevonden. Controleer markeringen en remarks handmatig.";
+ if(matches.length>1)return {warning};
+ const marks={};
+ for(const row of matches[0]?.[table]||[]){
+  const n=Number(row.nummer);
+  if(!Number.isSafeInteger(n)||n<1)continue;
+  if(marks[n])return {warning};
+  marks[n]={markering:row.markering??"",remarks:row.remarks??""};
+ }
+ return {marks};
 }
 function linerReportCount(wo){
  return wo?.rapport_template_code===CYLINDER_LINER_COUNT_TEMPLATE&&geldigAantalCilindervoeringen(wo.aantal_koppen)?Number(wo.aantal_koppen):6;
@@ -4988,6 +5016,7 @@ function App() {
     try{
       const kt=getKlustype(worDraft.klustype);
       const seed=worDraft.klustype==="voeringen_na"?await linerAfterSeed(huidigeWerkopdracht,worDraft.aantal):null;
+      const identifiers=await afterIdentifiers(huidigeWerkopdracht,worDraft.klustype);
       const [createdWO]=await sb("werkorders",{method:"POST",body:JSON.stringify({
         werkopdracht_id:huidigeWerkopdracht.id, klustype:worDraft.klustype, motortype:worDraft.motortype || "-", rapport_template_code: isLiner?CYLINDER_LINER_COUNT_TEMPLATE:isMotortypeTemplateKlustype(worDraft.klustype)&&worDraft.rapportTemplateCode!=="__manual__"?(worDraft.rapportTemplateCode||null):null, monteur:"", assigned_monteurs:[], rapport_monteurs:[],
         aantal_koppen:(isLiner||isCilinderkopKlustype(worDraft.klustype)||isZuigerKlustype(worDraft.klustype)||isDrijfstangKlustype(worDraft.klustype)||String(worDraft.klustype).startsWith("brandstof_pomp"))?(Number(worDraft.aantal)||1):1, werkbeschrijving:worDraft.werkbeschrijving, rapport_type:kt?.rapport_type||worDraft.klustype||"generiek"
@@ -4998,12 +5027,12 @@ function App() {
       }
       if(isZuigerKlustype(worDraft.klustype)){
         const count=Number(worDraft.aantal)||1;
-        const reports=Array.from({length:count},(_,i)=>{const z=makeZuigerRapport(i+1);return {werkorder_id:createdWO.id,nummer:i+1,markering:"",type_variant:z.type_variant,metingen:z.metingen,remarks:"",werkuren:null};});
+        const reports=Array.from({length:count},(_,i)=>{const z=makeZuigerRapport(i+1);return {werkorder_id:createdWO.id,nummer:i+1,markering:"",type_variant:z.type_variant,metingen:z.metingen,remarks:"",...identifiers.marks?.[i+1],werkuren:null};});
         await sb("zuiger_rapporten",{method:"POST",body:JSON.stringify(reports)});
       }
       if(isDrijfstangKlustype(worDraft.klustype)){
         const count=Number(worDraft.aantal)||1; const t=drijfstangTemplates.find(x=>x.code===worDraft.rapportTemplateCode); const positions=t?.positions||["AA","BB","CC","DD","EE","FF","GG"]; const fase=worDraft.klustype==="connecting_rod_after"?"after":"before";
-        const reports=Array.from({length:count},(_,i)=>{const d=makeDrijfstangRapport(i+1,fase,positions);return {werkorder_id:createdWO.id,nummer:d.nummer,markering:"",fase,metingen:d.metingen,serration_condition:"",cracks:"",new_bolts:"",straightness:"",remarks:""};});
+        const reports=Array.from({length:count},(_,i)=>{const d=makeDrijfstangRapport(i+1,fase,positions);return {werkorder_id:createdWO.id,nummer:d.nummer,markering:"",fase,metingen:d.metingen,serration_condition:"",cracks:"",new_bolts:"",straightness:"",remarks:"",...identifiers.marks?.[i+1]};});
         await sb("drijfstang_rapporten",{method:"POST",body:JSON.stringify(reports)});
       }
       if(isKrukasKlustype(worDraft.klustype)){
@@ -5015,6 +5044,7 @@ function App() {
         catch(e){setLoadError("Werkorder aangemaakt. Bij het openen probeert de app de markeringen opnieuw over te nemen.");}
       }
       if(seed?.warning)setLoadError("Werkorder aangemaakt. "+seed.warning);
+      if(identifiers.warning)setLoadError("Werkorder aangemaakt. "+identifiers.warning);
       setToegevoegdeWerkorders(p=>[...p,createdWO]);
       setWorDraft({klustype:worDraft.klustype,motortype:"",rapportTemplateCode:"",monteurs:[],aantal:1,werkbeschrijving:getWerkbeschrijving(worDraft.klustype)});
     }catch(e){setLoadError(e.message)}
@@ -5053,14 +5083,14 @@ function App() {
         let rows=await sb(`zuiger_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         if(!rows || !rows.length){
           const count=Number(wo.aantal_koppen)||1;
-          const reports=Array.from({length:count},(_,i)=>{const z=makeZuigerRapport(i+1);return {werkorder_id:wo.id,nummer:i+1,markering:"",type_variant:"",metingen:z.metingen,remarks:"",werkuren:null};});
+          const identifiers=await afterIdentifiers(werkopdrachtInfo,wo.klustype);if(identifiers.warning)setLoadError(identifiers.warning);const reports=Array.from({length:count},(_,i)=>{const z=makeZuigerRapport(i+1);return {werkorder_id:wo.id,nummer:i+1,markering:"",type_variant:"",metingen:z.metingen,remarks:"",...identifiers.marks?.[i+1],werkuren:null};});
           rows=await sb("zuiger_rapporten",{method:"POST",body:JSON.stringify(reports)});
         }
         setZuigerRapporten((rows||[]).map(normaliseZuiger));
       }else if(isDrijfstangKlustype(wo.klustype)){
         const t=drijfstangTemplates.find(x=>x.code===wo.rapport_template_code); const positions=t?.positions||["AA","BB","CC","DD","EE","FF","GG"]; const fase=wo.klustype==="connecting_rod_after"?"after":"before";
         let rows=await sb(`drijfstang_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
-        if(!rows||!rows.length){const count=Number(wo.aantal_koppen)||1;const reports=Array.from({length:count},(_,i)=>{const d=makeDrijfstangRapport(i+1,fase,positions);return {werkorder_id:wo.id,nummer:d.nummer,markering:"",fase,metingen:d.metingen,serration_condition:"",cracks:"",new_bolts:"",straightness:"",remarks:""};});rows=await sb("drijfstang_rapporten",{method:"POST",body:JSON.stringify(reports)});}
+        if(!rows||!rows.length){const count=Number(wo.aantal_koppen)||1;const identifiers=await afterIdentifiers(werkopdrachtInfo,wo.klustype);if(identifiers.warning)setLoadError(identifiers.warning);const reports=Array.from({length:count},(_,i)=>{const d=makeDrijfstangRapport(i+1,fase,positions);return {werkorder_id:wo.id,nummer:d.nummer,markering:"",fase,metingen:d.metingen,serration_condition:"",cracks:"",new_bolts:"",straightness:"",remarks:"",...identifiers.marks?.[i+1]};});rows=await sb("drijfstang_rapporten",{method:"POST",body:JSON.stringify(reports)});}
         setDrijfstangRapporten((rows||[]).map(r=>normaliseDrijfstang(r,positions)));
       }else if(isKrukasKlustype(wo.klustype)){
         const fase=wo.klustype==="krukas_na"?"after":wo.klustype==="krukas_voor"?"before":"inspection";
@@ -6202,6 +6232,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
  ...cylinderHeadSourceSpecification(activeWerkorder.motortype).map(([name,value])=>React.createElement("tr",{key:name},React.createElement("td",{style:{padding:5,borderBottom:"1px solid #ddd",width:"46%"}},name),React.createElement("td",{style:{padding:5,borderBottom:"1px solid #ddd",fontWeight:600}},value)))
  ))),React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:20}},
  cylinderHeadLimitsUnverified(activeWerkorder.motortype)&&React.createElement("p",{style:{fontSize:13}},"Meetwaarden vastleggen. De fabrikantlimieten voor deze uitvoering wachten op verificatie."),
+ kop.assembly?.[0]&&React.createElement(Field,{label:"Markering / nummer · "+(activePage===3?"AFTER":"BEFORE")},React.createElement("input",{type:"text",style:inputStyle,value:headMarking(kop,partsPhase),disabled:!!activeWerkorder.archived_at||!["open","teruggestuurd"].includes(activeWerkorder.status),onChange:e=>updateRow("assembly",0,{...kop.assembly[0],[activePage===3?"afterMarking":"beforeMarking"]:e.target.value})})),
  false&&React.createElement("div",{style:{padding:16,background:"#fff5e8",borderRadius:6,fontWeight:700}},"AFTER is locked until customer approval and required parts receipt are confirmed."),activePage!==3&&React.createElement(React.Fragment,null,React.createElement("h2",{style:{fontSize:15}},"Dismantling & Inspection"),React.createElement(ChecklistTable,{rows:kop.disassembly,onChange:(i,v)=>updateRow("disassembly",i,v)}),!isMakM25&&React.createElement(React.Fragment,null,React.createElement("div",{style:{fontWeight:700,margin:"18px 0 6px"}},(activeWerkorder.klustype==="cilinderkop"&&isYanmarCylinderHead(activeWerkorder.motortype))?"Seat Ring - Diameter ØD (Ø = diameter)":"Seat ring"),(activeWerkorder.klustype==="cilinderkop_overhaul_niet_yanmar"&&isW38SeatSurface(activeWerkorder.motortype)?React.createElement("p",{style:{fontSize:12}},"W38A valve seat sealing surface — nominal Ø128.00 mm; maximum Ø130.00 mm (S1, S2, E1, E2). Seat bore/recess measurements are listed separately."):null),(activeWerkorder.klustype==="cilinderkop"&&isYanmarCylinderHead(activeWerkorder.motortype))&&!isYanmar6N21ALDV(activeWerkorder.motortype)&&!isYanmarEY33(activeWerkorder.motortype)&&React.createElement(EY18Diagram,{name:"seat"}),seatFields)),activePage!==3&&React.createElement(React.Fragment,null,React.createElement("h2",{style:{fontSize:15}},"Valve Inspection & Measurements"),isMakM25&&sourceMeasurementFields("before"),detailedMeasurementFields("before"),!isMakM25&&sourceMeasurementFields("before"),(activeWerkorder.klustype==="cilinderkop"&&isYanmarCylinderHead(activeWerkorder.motortype))&&!isYanmar6N21ALDV(activeWerkorder.motortype)&&!isYanmarEY33(activeWerkorder.motortype)&&React.createElement(EY18Diagram,{name:"valves"}),!isMakM25&&valveFields,(activeWerkorder.klustype==="cilinderkop"&&isYanmarCylinderHead(activeWerkorder.motortype))&&!isYanmar6N21ALDV(activeWerkorder.motortype)&&!isYanmarEY33(activeWerkorder.motortype)&&React.createElement(EY18Diagram,{name:"stem"}),(activeWerkorder.klustype==="cilinderkop"&&isYanmarCylinderHead(activeWerkorder.motortype))?React.createElement(YanmarValveStemTable,{rows:kop.valveStem,onChange:(i,v)=>updateRow("valveStem",i,v)}):!isMakM25&&stemFields,(activeWerkorder.klustype==="cilinderkop"&&isYanmarCylinderHead(activeWerkorder.motortype))?React.createElement(YanmarValveGuideMeasurements,{kop,model:activeWerkorder.motortype,phase:"before",onUpdate:(key,v)=>{const first=kop.assembly[0];updateRow("assembly",0,{...first,sourceMeasurements:{...(first.sourceMeasurements||{}),[key]:v}});}}):!isMakM25&&guideFields,additionalMakMeasurements,React.createElement(YanmarEY18PocketMeasurements,{kop,model:activeWerkorder.motortype,phase:"before",onUpdate:(key,v)=>{const first=kop.assembly[0];updateRow("assembly",0,{...first,sourceMeasurements:{...(first.sourceMeasurements||{}),[key]:v}});}}),React.createElement(ChecklistTable,{rows:kop.valveChecks,onChange:(i,v)=>updateRow("valveChecks",i,v)}),yanmarConditionEditor("before"),kopPhotoEditor("before")),activePage!==3&&React.createElement("div",{style:{overflowX:"auto",marginTop:24}},
  React.createElement("h2",{style:{fontSize:15}},"Inspection Matrix — BEFORE"),
  React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"before",kopKlantData.before),heads:koppen,phase:"before",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"before",kopKlantData.before);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,before:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))
