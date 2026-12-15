@@ -3905,7 +3905,7 @@ async function linerAfterSeed(job,count){
  const candidates=local.length?local:sources;
  if(candidates.length>1)return {warning:"Meerdere BEFORE-rapporten gevonden. Controleer de markeringen handmatig."};
  const source=candidates[0];
- if(!source)return {};
+ if(!source)return {warning:"Geen BEFORE-rapport voor cilindervoeringen gevonden bij dit ordernummer en schip of klant. De markeringen zijn niet overgenomen."};
  const reports=(source.component_rapporten||[]).filter(r=>r.rapport_type==="voeringen_voor");
  if(reports.length!==1)return {warning:"Geen uniek BEFORE-rapport met markeringen gevonden."};
  const rows=reports[0].data?.cylinderLiners?.cylinders||[];
@@ -3914,7 +3914,21 @@ async function linerAfterSeed(job,count){
   const remark=i<limit?rows[i]?.remark:null;
   return typeof remark==="string"&&remark.trim()?{remark}:{};
  });
- return cylinders.some(c=>c.remark)?{data:{cylinderLiners:{cylinders}}}:{};
+ return cylinders.some(c=>c.remark)?{data:{cylinderLiners:{cylinders}}}:{warning:"Het BEFORE-rapport bevat geen markeringen voor deze voeringen."};
+}
+function fillMissingLinerRemarks(report,seed){
+ const source=seed?.data?.cylinderLiners?.cylinders;
+ if(!source||!report)return report;
+ const liners=report.data?.cylinderLiners||{};
+ const rows=liners.cylinders||[];
+ let changed=false;
+ const cylinders=Array.from({length:Math.max(rows.length,source.length)},(_,i)=>{
+   const row=rows[i]||{};
+   if(row.remarkEdited||String(row.remark??"").trim()||!source[i]?.remark)return row;
+   changed=true;
+   return {...row,remark:source[i].remark};
+ });
+ return changed?{...report,data:{...report.data,cylinderLiners:{...liners,cylinders}}}:report;
 }
 function linerAfterRow(wo,seed){
  return {werkorder_id:wo.id,nummer:1,fase:"after",rapport_type:"voeringen_na",template_code:wo.rapport_template_code||null,markering:"",
@@ -3929,6 +3943,7 @@ function CylinderLinerProtocol({report,werkorder,onChange,readonly=false}) {
   if(readonly||!onChange)return;
   const cylinders=Array.from({length:Math.max(count,d.cylinders?.length||0)},(_,j)=>d.cylinders?.[j]||{});
   cylinders[i]={...cylinders[i],[key]:val};
+  if(key==="remark")cylinders[i].remarkEdited=true;
   onChange({cylinderLiners:{...d,cylinders}});
  };
  const field=(i,key)=>(readonly?React.createElement("span",null,((d.cylinders||[])[i]||{})[key]||"—"):React.createElement("input",{type:"text",value:((d.cylinders||[])[i]||{})[key]||"",onChange:e=>change(i,key,e.target.value),style:{width:"100%",maxWidth:"100%",boxSizing:"border-box",padding:4,fontSize:11}}));
@@ -5099,16 +5114,20 @@ function App() {
         setKrukasRapport(normaliseKrukas(rows?.[0],fase));
       }
       let compRows=await sb(`component_rapporten?werkorder_id=eq.${wo.id}&rapport_type=eq.${encodeURIComponent(wo.klustype)}&select=*&order=created_at.asc&limit=1`);
+      const checkLiners=wo.klustype==="voeringen_na"&&!wo.archived_at&&["open","teruggestuurd"].includes(wo.status);
+      const seed=checkLiners?await linerAfterSeed(werkopdrachtInfo,linerReportCount(wo)).catch(()=>({warning:"De BEFORE-markeringen konden niet worden opgehaald."})):null;
       if(!compRows||!compRows.length){
-        const seed=wo.klustype==="voeringen_na"&&!wo.archived_at&&["open","teruggestuurd"].includes(wo.status)?await linerAfterSeed(werkopdrachtInfo,linerReportCount(wo)):null;
-        if(seed?.warning)setLoadError(seed.warning);
+
+
         compRows=await sb("component_rapporten",{method:"POST",body:JSON.stringify(seed?linerAfterRow(wo,seed):{
           werkorder_id:wo.id,nummer:1,fase:wo.klustype.endsWith("_na")||wo.klustype.endsWith("_after")?"after":wo.klustype.endsWith("_voor")||wo.klustype.endsWith("_before")?"before":"inspection",
           rapport_type:wo.klustype,template_code:wo.rapport_template_code||null,markering:"",
           data:{illustration_image:"",illustration_caption:"",source_ref:""},onderdelen:[],remarks:""
         })});
       }
-      setComponentRapport(compRows?.[0]||null);
+      const filled=fillMissingLinerRemarks(compRows?.[0],seed);
+      if(seed?.warning&&!filled?.data?.cylinderLiners?.cylinders?.some(row=>row?.remark))setLoadError(seed.warning);
+      setComponentRapport(filled||null);
       if(mode==="kantoor"&&opened.status==="goedgekeurd"){
         const seen={...readSeenApprovals(monteurNaam),[opened.id]:approvalMarker(opened)};
         lsSet("wo_seen_approvals:"+monteurNaam,JSON.stringify(seen));
