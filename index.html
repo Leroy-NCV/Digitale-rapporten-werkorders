@@ -1220,6 +1220,21 @@ function pistonGrooveAdvice(template,z){
  for(const g of template?.grooves||[])for(const row of z?.metingen?.angles||[])if(pistonGrooveOverLimit(template,g.key,row[g.key]))found.push(englishLabel(g.label)+" ("+row.angle+")");
  return [...new Set(found)];
 }
+const CRATE_OPTIONS=["YES","NO","N/A"];
+function woodenCrateAnswer(order){
+ const answer=order?.wooden_crate_ok;
+ if(!CRATE_OPTIONS.includes(answer))return null;
+ return React.createElement("div",{style:{fontSize:11,lineHeight:1.4,margin:"3px 0 6px",pageBreakInside:"avoid"}},"Is the wooden crate still in good condition? ",React.createElement("strong",null,answer));
+}
+function woodenCrateField(order,save,pending){
+ const locked=!!order.archived_at||!["open","teruggestuurd"].includes(order.status);
+ if(locked&&!order.wooden_crate_ok)return null;
+ return React.createElement("div",{style:{maxWidth:1050,margin:"12px auto",padding:"0 14px"}},
+  React.createElement("label",{style:{display:"flex",alignItems:"center",flexWrap:"wrap",gap:12,padding:"10px 14px",border:"1px solid #cbd6de",background:"#fff",borderRadius:8,fontSize:14,fontWeight:600}},
+  "Is de houten kist nog in goede staat?",
+  React.createElement("select",{disabled:locked||pending,value:order.wooden_crate_ok||"",style:{...inputStyle,width:"auto",minWidth:140},onChange:e=>save({wooden_crate_ok:e.target.value||null})},
+  React.createElement("option",{value:""},"Maak een keuze"),...CRATE_OPTIONS.map(v=>React.createElement("option",{key:v,value:v},v)))));
+}
 function CustomerPistonReport({ werkorder, rapporten, template }) {
   const cell={border:"1px solid #c8cbc3",padding:"4px 5px",fontSize:8.5,textAlign:"center"};
   const head={...cell,fontWeight:700,background:"#eef1f3"};
@@ -1249,6 +1264,7 @@ function CustomerPistonReport({ werkorder, rapporten, template }) {
   });
   return React.createElement("div",{id:"zuiger-klantrapport",lang:"en",translate:"no","data-report-language":"en",style:{width:"190mm",boxSizing:"border-box",background:"#fff",color:"#10182f",fontFamily:"Arial, sans-serif",padding:"7mm"}},
     React.createElement("img",{src:NICOVERKEN_HEADER_IMAGE,style:{display:"block",width:"100%",height:"auto",marginBottom:"4mm"}}),
+    woodenCrateAnswer(werkorder),
     React.createElement("div",{style:{borderTop:"2px solid #1664a8",paddingTop:"3mm"}},
       React.createElement("h1",{style:{textAlign:"center",fontSize:17,letterSpacing:.3,margin:"0 0 4mm"}},before?"SIZE PROTOCOL PISTON - BEFORE":"SIZE PROTOCOL PISTON - AFTER"),
       React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"2mm 8mm",border:"1px solid #cbd2da",padding:"3mm",fontSize:9.5}},
@@ -2960,6 +2976,7 @@ function CustomerCylinderHeadReport(props){
   const sections=[["landing","Landing"],["findings","Findings"],["penetrant","Penetrant test"],["landingSurfaces","Landing surfaces"],["valves","Suction- and exhaust valves"],["seats","Suction- and exhaust valve seats"],["cwConnection","Cylinder head CW connection (flange)"],["guides","Suction- and exhaust valve guides"],["rotators","Valve rotators"]];
   return React.createElement("div",{id:"cilinderkop-klantrapport",lang:"en",translate:"no","data-report-language":"en",style:{width:"190mm",boxSizing:"border-box",background:"#fff",color:"#10182f",fontFamily:"Arial, sans-serif",padding:"7mm"}},
     React.createElement("img",{src:NICOVERKEN_HEADER_IMAGE,style:{display:"block",width:"100%",height:"auto",marginBottom:"3mm"}}),
+    woodenCrateAnswer(werkorder),
     werkorder.status!=="goedgekeurd"&&React.createElement("div",{style:{border:"1px solid #bd3b32",color:"#9d2f28",padding:"1.5mm 2mm",fontSize:8,fontWeight:700,textAlign:"center",marginBottom:"2mm"}},"DRAFT - NOT APPROVED"),
     React.createElement("h1",{style:{textAlign:"center",fontSize:17,margin:"0 0 3mm"}},"Cylinderhead Report"),
     cylinderHeadLimitsUnverified(werkorder.motortype)&&React.createElement("p",{style:{fontSize:10}},"Measurements recorded for reference. Manufacturer service limits for this engine variant are awaiting verification."),
@@ -3374,6 +3391,7 @@ function CustomerConnectingRodReport({ werkorder, rapporten, template }) {
   ));
   return React.createElement("div",{id:"drijfstang-klantrapport",lang:"en",translate:"no","data-report-language":"en",style:{width:"190mm",boxSizing:"border-box",background:"#fff",color:"#10182f",fontFamily:"Arial, sans-serif",padding:"7mm"}},
     React.createElement("img",{src:NICOVERKEN_HEADER_IMAGE,style:{display:"block",width:"100%",height:"auto",marginBottom:"4mm"}}),
+    woodenCrateAnswer(werkorder),
     React.createElement("div",{style:{borderTop:"2px solid #1664a8",paddingTop:"3mm"}},
       React.createElement("div",{style:{fontSize:9,fontWeight:700,marginBottom:"1mm"}},"Measurement - Report"),
       React.createElement("h1",{style:{textAlign:"center",fontSize:16,letterSpacing:.3,margin:"0 0 4mm"}},"CONNECTING ROD MEASUREMENT REPORT - "+phase),
@@ -4109,7 +4127,7 @@ function TurboCombinedReport({report,werkorder={},onChange,readonly=false}){
  }
  const title=(model?model+" — ":"")+"COMBINED TURBOCHARGER REPORT";
  const page=(item,i)=>h("section",{key:i,className:readonly?"turbo-report-page":"turbo-entry-section",style:readonly?{boxSizing:"border-box",minHeight:"270mm",width:"190mm",padding:"5mm",background:"#fff",display:"flex",flexDirection:"column",fontSize:10,lineHeight:1.35,pageBreakBefore:i?"always":"auto",marginBottom:12}:{marginTop:18,padding:14,border:"1px solid #b9cbd8",borderRadius:6}},
-  readonly?h(React.Fragment,null,image(NICOVERKEN_HEADER_IMAGE,"Nicoverken Engine Repair",65),h("h1",{style:{fontSize:15,color:"#145891",textAlign:"center",margin:"10px 0"}},title),
+  readonly?h(React.Fragment,null,image(NICOVERKEN_HEADER_IMAGE,"Nicoverken Engine Repair",65),i===0&&woodenCrateAnswer(werkorder),h("h1",{style:{fontSize:15,color:"#145891",textAlign:"center",margin:"10px 0"}},title),
    table(["Vessel / customer","Order no.","Serial no."],[[werkorder.werkopdracht?.schip_klant||d.vessel||d.owner||"—",werkorder.werkopdracht?.order_nummer||"—",d.serial||"—"]])):null,
   h("h2",{style:{fontSize:readonly?13:17,color:"#145891",margin:"8px 0 12px"}},(i+1)+". "+item[0]),
   h("div",null,item[1]),
@@ -4220,7 +4238,7 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
   for(let i=0;i<photos.length;i+=2)pages.push(["Photographs & findings",h("div",null,...photos.slice(i,i+2).map((photo,j)=>h("figure",{key:j,style:{margin:"0 0 15px",pageBreakInside:"avoid"}},h("img",{src:photo.image,alt:"Cooling water pump photo "+(i+j+1),style:{display:"block",maxWidth:"100%",maxHeight:"100mm",objectFit:"contain",margin:"0 auto"}}),h("figcaption",{style:{fontSize:10,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}},(i+j+1)+". "+(photo.caption||"Cooling water pump")))))]);
  }
  return h("div",{id:readonly?"generic-klantrapport":undefined,className:"cooling-pump-report","data-cooling-profile":profile.id,...(readonly?{lang:"en",translate:"no","data-report-language":"en"}:{}),style:readonly?{width:"190mm",fontFamily:"Arial, sans-serif",background:"#fff",color:"#142d40"}:{}},...pages.map(([title,content],i)=>h("section",{key:i,className:readonly?"cooling-pump-report-page":"cooling-pump-entry-section",style:readonly?{width:"190mm",minHeight:"270mm",padding:"5mm",boxSizing:"border-box",display:"flex",flexDirection:"column",background:"#fff",marginBottom:12,pageBreakBefore:i?"always":"auto",fontSize:9,lineHeight:1.35}:{padding:14,marginTop:16,border:"1px solid #b8cbd8",borderRadius:6}},
-  readonly?h(React.Fragment,null,h("img",{src:NICOVERKEN_HEADER_IMAGE,alt:"Nicoverken Engine Repair",style:{width:"100%",height:"auto",marginBottom:8}}),h("h1",{style:{fontSize:15,textAlign:"center",color:"#145891",margin:"8px 0"}},"COOLING WATER PUMP MEASUREMENT REPORT"),note(profile.label),table(["Vessel / Customer","Order no.","Pump no. / Serial no."],[[werkorder.werkopdracht?.schip_klant||"—",werkorder.werkopdracht?.order_nummer||"—",[d.pumpNo,d.serial].filter(Boolean).join(" / ")||"—"]])):null,
+  readonly?h(React.Fragment,null,h("img",{src:NICOVERKEN_HEADER_IMAGE,alt:"Nicoverken Engine Repair",style:{width:"100%",height:"auto",marginBottom:8}}),i===0&&woodenCrateAnswer(werkorder),h("h1",{style:{fontSize:15,textAlign:"center",color:"#145891",margin:"8px 0"}},"COOLING WATER PUMP MEASUREMENT REPORT"),note(profile.label),table(["Vessel / Customer","Order no.","Pump no. / Serial no."],[[werkorder.werkopdracht?.schip_klant||"—",werkorder.werkopdracht?.order_nummer||"—",[d.pumpNo,d.serial].filter(Boolean).join(" / ")||"—"]])):null,
   h("h2",{style:{fontSize:readonly?12:16,color:"#145891",margin:"10px 0"}},(i+1)+". "+title),content,
   readonly?h("footer",{style:{marginTop:"auto",paddingTop:10,borderTop:"1px solid #a8bdcc",fontSize:7}},"Nicoverken Engine Repair | "+profile.label+" | Page "+(i+1)+" / "+pages.length,h("div",null,"Source: "+source)):null
  )));
@@ -4235,6 +4253,7 @@ function CustomerGenericReport({ werkorder, label, componentRapport }) {
   const sectionTitle={fontSize:10,fontWeight:800,letterSpacing:.3,borderBottom:"1px solid #9ea8b2",paddingBottom:"1.2mm",margin:"5mm 0 2mm"};
   return React.createElement("div",{id:"generic-klantrapport",lang:"en",translate:"no","data-report-language":"en",style:{width:"190mm",boxSizing:"border-box",background:"#fff",color:"#10182f",fontFamily:"Arial, sans-serif",padding:"7mm"}},
     React.createElement("img",{src:NICOVERKEN_HEADER_IMAGE,style:{display:"block",width:"100%",height:"auto",marginBottom:"4mm"}}),
+    woodenCrateAnswer(werkorder),
     React.createElement("div",{style:{borderTop:"2px solid #1664a8",paddingTop:"3mm"}},
       React.createElement("div",{style:{fontSize:9,fontWeight:700,marginBottom:"1mm"}},"Repair - Report"),
       React.createElement("h1",{style:{textAlign:"center",fontSize:16,letterSpacing:.3,margin:"0 0 4mm"}},title),
@@ -4348,7 +4367,7 @@ function LiveMonteursOverzicht({navigation,palette,monteurs,getKlustypeNaam,pist
    if(running)return;
    running=true;
    try{
-    const rows=await sb(`werkopdrachten?select=id,order_nummer,schip_klant,datum,werkorders!inner(id,klustype,motortype,status,uitgevoerd,assigned_monteurs,monteur)&werkorders.status=in.(${MONTEUR_WERKORDER_STATUSSEN.join(",")})&order=created_at.desc`,{signal:controller.signal});
+    const rows=await sb(`werkopdrachten?select=id,order_nummer,schip_klant,datum,werkorders!inner(id,klustype,motortype,status,wooden_crate_ok,uitgevoerd,assigned_monteurs,monteur)&werkorders.status=in.(${MONTEUR_WERKORDER_STATUSSEN.join(",")})&order=created_at.desc`,{signal:controller.signal});
     if(controller.signal.aborted)return;
     setOpdrachten(rows||[]);
     setUpdatedAt(new Date());
@@ -5925,6 +5944,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
       )
     );
     const pageHeader=React.createElement(React.Fragment,null,header,ErrorBanner,controleFeedback,controleCheck,reviewActions,
+      woodenCrateField(activeWerkorder,updateWerkorderProgress,reportTransitionPending),
       canAccessCustomerReports&&activeWerkorder.status==="goedgekeurd"&&React.createElement("div",{style:{maxWidth:1050,margin:"10px auto",textAlign:"right"}},
       activeWerkorder.archived_at?"Gearchiveerd · "+new Date(activeWerkorder.archived_at).toLocaleDateString("nl-NL"):React.createElement("button",{type:"button",disabled:reportTransitionPending,onClick:archiveReport,style:{padding:"10px 16px",background:"#20654b",color:"white",border:0,borderRadius:6,cursor:"pointer",fontWeight:700}},"Afronden en archiveren")));
 
@@ -6133,6 +6153,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
               React.createElement("div",null,React.createElement("b",null,"Engine type: "),template?.naam||activeWerkorder.motortype||""),
               React.createElement("div",null,React.createElement("b",null,"Technician: "),werkorderMonteursTekst(activeWerkorder)||monteurNaam||"")
             ),
+            woodenCrateAnswer(activeWerkorder),
             React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:6,marginTop:12,padding:10,background:"#fafaf7",border:`1px solid ${palette.line}`,borderRadius:6}},
               ...technical.map(([label,val])=>React.createElement("div",{key:label,style:{fontSize:11}},React.createElement("b",null,label+": "),String(val)))
             ),
