@@ -2654,14 +2654,14 @@ function kopOptions(section,phase){
     if(section==="guides") return ["","OK","NOT OK - EXCEEDING LIMITS","NOT OK"];
     if(section==="seats") return ["","OK","NOT OK - EXCEEDING LIMITS","NOT OK - CAVITATED","NOT OK - DAMAGED","NOT OK - OTHER","GRINDED","OS TO 0.5 mm","OS TO 1.0 mm","OS TO 2.0 mm","OS TO 3.0 mm"];
     if(section==="seatPocket") return ["","OK","NOT OK","GRINDED","OS TO 0.5 mm","OS TO 1.0 mm","OS TO 2.0 mm","OS TO 3.0 mm"];
-    if(section==="rotator") return ["","OK","NOT OK"];
+    if(section==="rotator") return ["","OK","NOT OK","N/A"];
     if(section==="cwChamber") return ["","OK","NOT OK"];
   }else{
     if(section==="valves") return ["","OK","GRINDED","RENEWED"];
     if(section==="guides") return ["","OK","RENEWED"];
     if(section==="seats") return ["","OK","GRINDED","RENEWED","OS TO 0.5 mm","OS TO 1.0 mm","OS TO 2.0 mm","OS TO 3.0 mm"];
     if(section==="seatPocket") return ["","OK","GRINDED","REPAIRED","OS TO 0.5 mm","OS TO 1.0 mm","OS TO 2.0 mm","OS TO 3.0 mm"];
-    if(section==="rotator") return ["","OK","RENEWED"];
+    if(section==="rotator") return ["","OK","NOT OK","N/A","RENEWED"];
     if(section==="cwChamber") return ["","OK","REPAIRED"];
   }
   return [""];
@@ -2676,7 +2676,7 @@ function KopMatrixTable(props){
     ["Guides","guides",["Guide E1","Guide E2","Guide S1","Guide S2"],["E1","E2","S1","S2"]],
     ["Valve Seats","seats",["Seat E1","Seat E2","Seat S1","Seat S2"],["E1","E2","S1","S2"]],
     ["Seat pocket","seatPocket",["Hole E1","Hole E2","Hole S1","Hole S2"],["E1","E2","S1","S2"]],
-
+    ["Rotator","rotator",["RTT E1","RTT E2","RTT S1","RTT S2"],["E1","E2","S1","S2"]],
     ["CW. Chamber condition","cwChamber",["Chamber"],["Chamber"]],
     ["Threaded inserts required","heliCoils",["Qty."],["Qty"]]
   ];
@@ -2695,7 +2695,7 @@ function KopMatrixTable(props){
             const value=data&&data.matrix&&data.matrix[section]&&data.matrix[section][row]&&data.matrix[section][row][hi]!==undefined?data.matrix[section][row][hi]:"";
             if(!editable) return React.createElement("td",{key:hi,style:cell},value);
             if(section==="heliCoils") return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:2})},React.createElement("input",{type:"number",min:0,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,textAlign:"center",fontSize:11,padding:5}}));
-            return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:1})},React.createElement("select",{value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),title:value||"Select result",style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,background:"#fff",fontSize:9,padding:4}},kopOptions(section,phase).map(o=>React.createElement(EnglishOption,{key:o,value:o},o||"—"))));
+            return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:1})},React.createElement("select",{"data-no-translate":section==="rotator"?"true":undefined,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),title:value||"Select result",style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,background:"#fff",fontSize:9,padding:4}},kopOptions(section,phase).map(o=>React.createElement(EnglishOption,{key:o,value:o},o||"—"))));
           })
         ))
       ];
