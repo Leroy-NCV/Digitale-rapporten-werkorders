@@ -2815,18 +2815,84 @@ function YanmarApprovedInspection({kop,model}){
    React.createElement("img",{src:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg),alt:fields.model+" inspection measurements — cylinder head "+fields.head+", page "+(index+1)+" of 3",style:{display:"block",width:"100%",height:"auto",margin:0,padding:0}}));
  }));
 }
-function createReportSaveQueue({delay=600,onPending=()=>{},onError=()=>{}}={}){
- const pending=new Map(),failures=new Map();let timer=null,running=null;
- async function drain(){
-  if(running)return running;
-  running=(async()=>{while(pending.size){const [key,fn]=pending.entries().next().value;pending.delete(key);try{await fn();failures.delete(key);}catch(error){failures.set(key,error);onError(error);}}})();
-  try{await running;}finally{running=null;onPending(pending.size>0);}
+const reportEqual=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b);
+const reportObject=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
+const reportCopy=x=>JSON.parse(JSON.stringify(x));
+function mergeReportFields(base,mine,remote,path="",resolve=null){
+ if(reportEqual(base,mine))return remote;
+ if(reportEqual(remote,mine)||reportEqual(remote,base))return mine;
+ if(Array.isArray(mine)&&Array.isArray(remote)&&(base==null||Array.isArray(base))){
+  const prev=base||[],all=[prev,mine,remote];
+  if(all.every(rows=>rows.every(r=>r?.id!=null)&&new Set(rows.map(r=>r.id)).size===rows.length)){
+   const maps=all.map(rows=>new Map(rows.map(r=>[r.id,r])));
+   return [...new Set([...maps[2].keys(),...maps[1].keys()])].map(id=>mergeReportFields(...maps.map(m=>m.get(id)),path+" / "+id,resolve)).filter(r=>r!==undefined);
+  }
+  if(mine.length>=prev.length&&remote.length>=prev.length){
+   return Array.from({length:Math.max(mine.length,remote.length)},(_,i)=>mergeReportFields(prev[i],mine[i],remote[i],path+" / "+(i+1),resolve));
+  }
  }
- return {
-  schedule(fn,key="default"){pending.set(key,fn);onPending(true);clearTimeout(timer);timer=setTimeout(()=>{timer=null;drain();},delay);},
-  async flush(){clearTimeout(timer);timer=null;await drain();if(pending.size)await drain();if(failures.size)throw new Error("Saving failed. Re-enter the unsaved change and try again: "+[...failures.values()][0].message);}
- };
+ if(reportObject(mine)&&reportObject(remote)&&(base==null||reportObject(base))){
+  const out={...remote};
+  for(const key of new Set([...Object.keys(base||{}),...Object.keys(mine)])){
+   if(key==="updatedAt")continue;
+   const val=mergeReportFields(base?.[key],mine[key],remote[key],path+" / "+key,resolve);
+   if(val===undefined)delete out[key];else out[key]=val;
+  }
+  return out;
+ }
+ if((base==null||base==="")&&(remote==null||remote===""))return mine;
+ if((base==null||base==="")&&(mine==null||mine===""))return remote;
+ if(resolve)return resolve(path,mine,remote);
+ throw Object.assign(new Error("Dubbele wijziging in "+path+". Kies ‘Verschil bekijken’."),{conflict:true});
 }
+const reportTables=["werkorders","cilinderkop_rapporten","component_rapporten","zuiger_rapporten","drijfstang_rapporten","krukas_rapporten"];
+async function commitReportDraft(d,resolve){
+ if(!reportTables.includes(d.table)||!/^[-a-f0-9]{36}$/i.test(d.id))throw Error("Ongeldige rapportregel");
+ const url=d.table+"?id=eq."+d.id;
+ const fields=Object.keys(d.mine);
+ if(!fields.length)return;
+ if(fields.some(k=>!/^\w+$/.test(k)||["id","nv_revision","werkorder_id","archived_at"].includes(k)))throw Error("Ongeldig rapportveld");
+ for(let attempt=0;attempt<5;attempt++){
+  const [row]=await sb(url+"&select=nv_revision,"+fields.join(","),{cache:"no-store"});
+  if(!row?.nv_revision)throw Error("Rapportregel niet gevonden.");
+  const patch={};
+  for(const k of fields){
+   const latest=row[k];
+   const same=reportEqual(latest,d.raw[k]);
+   const value=same?d.mine[k]:mergeReportFields(d.base[k],d.mine[k],latest,k,resolve);
+   if(!reportEqual(value,latest))patch[k]=value;
+  }
+  if(!Object.keys(patch).length)return row;
+  const updated=await sb(url+"&nv_revision=eq."+row.nv_revision+"&select=id,nv_revision",{method:"PATCH",body:JSON.stringify(patch)});
+  if(updated?.length===1)return {...row,...patch,nv_revision:updated[0].nv_revision};
+ }
+ throw Error("Andere tablet is nog bezig. Opnieuw proberen…");
+}
+function createReportSaveQueue({delay=350,onPending=()=>{},onError=()=>{}}={}){
+ const pending=new Map(),failed=new Map();let timer,running;
+ function schedule(fn,key){
+  failed.delete(key);pending.set(key,fn);onPending(true);
+  if(!timer)timer=setTimeout(()=>{timer=null;drain()},delay);
+ }
+ async function drain(manual=false){
+  if(running)return running;
+  running=Promise.resolve().then(async()=>{
+   while(pending.size){
+    const [key,fn]=pending.entries().next().value;pending.delete(key);
+    try{await fn(manual);failed.delete(key)}catch(error){if(!pending.has(key))failed.set(key,{fn,error});onError(error)}
+   }
+  }).finally(()=>{running=null;onPending(!!(pending.size||failed.size));});
+  return running;
+ }
+ return {schedule,dirty:()=>!!(running||pending.size||failed.size),
+ async flush(manual=false){
+  clearTimeout(timer);timer=null;
+  for(const [key,f] of failed)if(manual||!f.error.conflict){pending.set(key,f.fn);failed.delete(key)}
+  do{await drain(manual)}while(pending.size);
+  if(failed.size)throw failed.values().next().value.error;
+ }};
+}
+
 async function waitForCylinderReportImages(element){
  const alert=element.querySelector('[role="alert"]');
  if(alert)throw new Error(alert.textContent||"The report template could not load.");
@@ -4721,6 +4787,91 @@ function App() {
   const [reportTransitionPending,setReportTransitionPending]=useState(false);
 
   const saveTimer = useRef(null);
+  const records=useRef(new Map()), editSerial=useRef(0);
+  const [saveIssue,setSaveIssue]=useState(""),[remoteNotice,setRemoteNotice]=useState(false);
+  const draftPrefix=id=>"nv-report-v2:"+encodeURIComponent(monteurNaam||mode)+":"+id+":";
+  function registerRow(table,row,display=row){
+   if(row?.id)records.current.set(table+":"+row.id,{raw:row,base:display,last:display,revision:row.nv_revision});
+   return display;
+  }
+  function reportFailure(e){setSaveIssue(e.conflict?e.message:"Niet opgeslagen op de server. Controleer de verbinding en probeer opnieuw.");}
+  function queue(){
+   if(!saveTimer.current)saveTimer.current=createReportSaveQueue({onPending:v=>{setSaving(v);if(!v)setSaveIssue("")},onError:reportFailure});
+   return saveTimer.current;
+  }
+  function stageReport(table,id,patch,after){
+   if(!id||!activeWerkorder||activeWerkorder.archived_at)return;
+   editSerial.current++;
+   const key=table+":"+id,record=records.current.get(key);
+   if(!record){setSaveIssue("Rapport niet geladen. Laat dit scherm open.");return}
+   record.last={...record.last,...reportCopy(patch)};
+   record.keys=new Set([...(record.keys||[]),...Object.keys(patch)]);
+   if(after)record.after=after;
+   const path=draftPrefix(activeWerkorder.id)+key;
+   function snapshot(){
+    const d={table,id,base:{},mine:{},raw:{}};
+    for(const k of record.keys){
+     if(reportEqual(record.base[k],record.last[k]))continue;
+     d.base[k]=record.base[k];d.mine[k]=record.last[k];d.raw[k]=record.raw[k];
+    }
+    return d;
+   }
+   function backup(){
+    try{localStorage.setItem(path,JSON.stringify(snapshot()))}
+    catch(e){setSaveIssue("Lokale opslag vol of niet beschikbaar. Houd dit scherm open tot de server opslaan bevestigt.")}
+   }
+   backup();
+   queue().schedule(async manual=>{
+    const d=snapshot(),sent=record.last;
+    const result=await commitReportDraft(d,manual?chooseReportValue:null);
+    if(result){
+     for(const k of Object.keys(d.mine))if(!reportEqual(result[k],d.mine[k]))setRemoteNotice(true);
+     record.revision=null;
+    }
+    record.base={...record.base,...d.mine};record.raw={...record.raw,...d.mine};
+    if(record.after)await record.after();
+    if(record.last===sent){try{localStorage.removeItem(path)}catch{}}else backup();
+   },key);
+  }
+  function chooseReportValue(path,local,server){
+   const brief=x=>JSON.stringify(x??"").slice(0,100);
+   const answer=window.prompt("Twee wijzigingen in "+path+"\n1 = mijn invoer: "+brief(local)+"\n2 = opgeslagen invoer: "+brief(server)+"\nAnnuleren bewaart het lokale concept.");
+   if(answer==="1")return local;
+   if(answer==="2")return server;
+   throw Object.assign(Error("Verschil nog niet opgelost."),{conflict:true});
+  }
+  async function restoreDrafts(wo){
+   const prefix=draftPrefix(wo.id);
+   let keys=[];try{keys=Object.keys(localStorage).filter(k=>k.startsWith(prefix))}catch{}
+   if(wo.archived_at||!["open","teruggestuurd"].includes(wo.status)){
+    if(keys.length)setLoadError("Er staat nog een lokaal concept op deze tablet. Het rapport is inmiddels gesloten.");
+    return false;
+   }
+   let restored=false;
+   for(const k of keys){
+    const raw=localStorage.getItem(k);if(!raw)continue;
+    const d=JSON.parse(raw);
+    if(!reportTables.includes(d.table)||k!==prefix+d.table+":"+d.id)continue;
+    const link=d.table==="werkorders"?d.id===wo.id:(await sb(d.table+"?id=eq."+encodeURIComponent(d.id)+"&select=werkorder_id"))[0]?.werkorder_id===wo.id;
+    if(!link)continue;
+    await commitReportDraft(d,chooseReportValue);
+    if(localStorage.getItem(k)===raw)localStorage.removeItem(k);
+    restored=true;
+   }
+   return restored;
+  }
+  useEffect(()=>{
+   const sync=()=>{if(saveTimer.current?.dirty())saveTimer.current.flush().catch(reportFailure)};
+   const leave=e=>{if(saveTimer.current?.dirty()){sync();e.preventDefault();e.returnValue=""}};
+   const timer=setInterval(sync,12000);
+   window.addEventListener("online",sync);window.addEventListener("pagehide",sync);window.addEventListener("beforeunload",leave);document.addEventListener("visibilitychange",sync);
+   return ()=>{clearInterval(timer);window.removeEventListener("online",sync);window.removeEventListener("pagehide",sync);window.removeEventListener("beforeunload",leave);document.removeEventListener("visibilitychange",sync)};
+  },[]);
+  async function flushPendingReportSaves(){if(saveTimer.current)await saveTimer.current.flush();}
+  async function retryReportSave(){
+   try{await queue().flush(true);if(activeWerkorder)await openWerkorder(activeWerkorder,activeWerkorder.werkopdracht)}catch(e){reportFailure(e)}
+  }
+
   const [woDraft, setWoDraft] = useState({ orderNummer: "", schipKlant: "", datum: new Date().toISOString().slice(0,10) });
   const [werkopdrachtWijziging,setWerkopdrachtWijziging]=useState(null);
   const [werkopdrachtOpslaan,setWerkopdrachtOpslaan]=useState(false);
@@ -5002,6 +5153,65 @@ function App() {
     if(isKrukasKlustype(code)) return krukasTemplates;
     return [];
   }
+  useEffect(()=>{
+   const wo=activeWerkorder;
+   if(view!=="werkorder"||!wo||wo.archived_at||!["open","teruggestuurd"].includes(wo.status))return;
+   let stopped=false,busy=false;
+   const focused=()=>document.hidden||document.activeElement?.matches("input,textarea,select,[contenteditable=true]")||saveTimer.current?.dirty();
+   async function syncReports(){
+    if(stopped||busy||focused())return;
+    busy=true;
+    const serial=editSerial.current;
+    try{
+     const tables=[...new Set([...records.current.keys()].map(k=>k.split(":")[0]))].filter(t=>t!=="werkorders");
+     const [orders,...children]=await Promise.all(["werkorders",...tables].map(t=>sb(t+"?"+(t==="werkorders"?"id":"werkorder_id")+"=eq."+wo.id+"&select=id,nv_revision"+(t==="werkorders"?",status":""),{cache:"no-store"})));
+     const summary=orders[0];
+     if(summary)tables.forEach((t,i)=>summary[t]=children[i]);
+     if(!summary||stopped||serial!==editSerial.current)return;
+     if(summary.status!==wo.status){setRemoteNotice(true);return}
+     const changed=[];
+     for(const table of ["werkorders",...tables]){
+      for(const row of table==="werkorders"?[summary]:summary[table]||[]){
+       const r=records.current.get(table+":"+row.id);
+       if(r&&r.revision!==row.nv_revision)changed.push([table,row.id]);
+      }
+     }
+     if(!changed.length)return;
+     const updates=await Promise.all(changed.map(async ([t,id])=>[t,(await sb(t+"?id=eq."+id+"&select=*",{cache:"no-store"}))[0]]));
+     if(stopped||serial!==editSerial.current||focused())return;
+     const heads=new Map();
+     for(const [t,row] of updates){
+      if(!row||t==="werkorders")continue;
+      if(t==="cilinderkop_rapporten"){
+       const k=restoreCylinderHeadLimits(rowToKop(row),wo.motortype);
+       registerRow(t,row,kopToRow(k,wo.id));heads.set(k.id,k);
+      }else if(t==="component_rapporten")setComponentRapport(registerRow(t,row));
+      else if(t==="zuiger_rapporten"){
+       const z=registerRow(t,row,normaliseZuiger(row));setZuigerRapporten(prev=>prev.map(x=>x.id===row.id?z:x));
+      }else if(t==="drijfstang_rapporten"){
+       const positions=drijfstangTemplates.find(x=>x.code===wo.rapport_template_code)?.positions||["AA","BB","CC","DD","EE","FF","GG"];
+       const d=registerRow(t,row,normaliseDrijfstang(row,positions));setDrijfstangRapporten(prev=>prev.map(x=>x.id===row.id?d:x));
+      }else if(t==="krukas_rapporten")setKrukasRapport(registerRow(t,row,normaliseKrukas(row,row.fase)));
+     }
+     if(heads.size)setKoppen(prev=>prev.map(k=>heads.get(k.id)||k));
+     const parent=updates.find(([t])=>t==="werkorders")?.[1];
+     if(parent&&parent.status===wo.status){
+      let current=parent;
+      if(isCilinderkopKlustype(wo.klustype)){
+       const data=normaliseKopCustomerData(koppen.map(k=>heads.get(k.id)||k),parent.cilinderkop_klantdata||{},wo.motortype);
+       setKopKlantData(data);current={...parent,cilinderkop_klantdata:data};
+      }
+      registerRow("werkorders",parent,current);
+      setActiveWerkorder(prev=>prev?.id===parent.id?{...prev,...current}:prev);
+     }
+    }catch{if(!stopped)setRemoteNotice(true)}finally{busy=false}
+   }
+   const timer=setInterval(syncReports,12000);
+   window.addEventListener("online",syncReports);
+   document.addEventListener("visibilitychange",syncReports);
+   return ()=>{stopped=true;clearInterval(timer);window.removeEventListener("online",syncReports);document.removeEventListener("visibilitychange",syncReports)};
+  },[view,activeWerkorder?.id,activeWerkorder?.status,koppen,drijfstangTemplates]);
+
   function loadOverzicht(){ setLoadError(""); sb("werkopdrachten?select=*,werkorders(*)&order=created_at.desc").then(setWerkopdrachten).catch(e=>setLoadError(e.message)); }
   async function loadMonteurLijst({silent=false,isCurrent=()=>true}={}){
     const aanvraag=++monteurLijstAanvraag.current;
@@ -5101,8 +5311,14 @@ function App() {
   }
 
   async function openWerkorder(wo,werkopdrachtInfo){
+    try{await flushPendingReportSaves()}catch(e){reportFailure(e);return}
+    editSerial.current++;
     setLoadError(""); setKoppen([]); setZuigerRapporten([]); setDrijfstangRapporten([]); setActiveDrijfstang(0); setKrukasRapport(null); setComponentRapport(null); setWerkorderTab("rapport"); setIllustrationZoom(false); setActiveZuiger(0); setShowZuigerKlantRapport(!!wo.archived_at); setShowGenericKlantRapport(!!wo.archived_at); setKopView(wo.archived_at?"preview":"intern");
     try{
+      const fresh=async()=>{const [w]=await sb("werkorders?id=eq."+wo.id+"&select=*",{cache:"no-store"});if(!w)throw Error("Werkorder niet gevonden");return w;};
+      wo=await fresh();
+      if(await restoreDrafts(wo))wo=await fresh();
+      records.current.clear();setRemoteNotice(false);
       let opened=wo;
       if(mode==="monteur"&&monteurNaam){
         const history=Array.isArray(wo.rapport_monteurs)?wo.rapport_monteurs.filter(Boolean):[];
@@ -5113,10 +5329,12 @@ function App() {
         }
       }
       const combined={...opened,werkopdracht:werkopdrachtInfo};
+      registerRow("werkorders",opened);
       setActiveWerkorder(combined); setActiveKop(0); setActivePage(1); setTerugOpmerking("");
       if(isCilinderkopKlustype(wo.klustype)){
         const rows=await sb(`cilinderkop_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         const loadedKoppen=(rows||[]).map(row=>restoreCylinderHeadLimits(rowToKop(row),opened.motortype));
+        loadedKoppen.forEach((k,i)=>registerRow("cilinderkop_rapporten",rows[i],kopToRow(k,wo.id)));
         setKoppen(loadedKoppen);
         let customer=wo.cilinderkop_klantdata||{};
         if(/M[ -]?220/i.test(wo.motortype||"")&&!wo.archived_at){
@@ -5128,7 +5346,9 @@ function App() {
             if(["open","teruggestuurd"].includes(wo.status))customer=completeM220Descriptions(customer,template);
           }
         }
-        setKopKlantData(normaliseKopCustomerData(loadedKoppen,customer,wo.motortype));
+        const customerData=normaliseKopCustomerData(loadedKoppen,customer,wo.motortype);
+        registerRow("werkorders",opened,{...opened,cilinderkop_klantdata:customerData});
+        setKopKlantData(customerData);
       }else if(isZuigerKlustype(wo.klustype)){
         let rows=await sb(`zuiger_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         if(!rows || !rows.length){
@@ -5136,17 +5356,17 @@ function App() {
           const identifiers=await afterIdentifiers(werkopdrachtInfo,wo.klustype);if(identifiers.warning)setLoadError(identifiers.warning);const reports=Array.from({length:count},(_,i)=>{const z=makeZuigerRapport(i+1);return {werkorder_id:wo.id,nummer:i+1,markering:"",type_variant:"",metingen:z.metingen,remarks:"",...identifiers.marks?.[i+1],werkuren:null};});
           rows=await sb("zuiger_rapporten",{method:"POST",body:JSON.stringify(reports)});
         }
-        setZuigerRapporten((rows||[]).map(normaliseZuiger));
+        setZuigerRapporten((rows||[]).map(r=>registerRow("zuiger_rapporten",r,normaliseZuiger(r))));
       }else if(isDrijfstangKlustype(wo.klustype)){
         const t=drijfstangTemplates.find(x=>x.code===wo.rapport_template_code); const positions=t?.positions||["AA","BB","CC","DD","EE","FF","GG"]; const fase=wo.klustype==="connecting_rod_after"?"after":"before";
         let rows=await sb(`drijfstang_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         if(!rows||!rows.length){const count=Number(wo.aantal_koppen)||1;const identifiers=await afterIdentifiers(werkopdrachtInfo,wo.klustype);if(identifiers.warning)setLoadError(identifiers.warning);const reports=Array.from({length:count},(_,i)=>{const d=makeDrijfstangRapport(i+1,fase,positions);return {werkorder_id:wo.id,nummer:d.nummer,markering:"",fase,metingen:d.metingen,serration_condition:"",cracks:"",new_bolts:"",straightness:"",remarks:"",...identifiers.marks?.[i+1]};});rows=await sb("drijfstang_rapporten",{method:"POST",body:JSON.stringify(reports)});}
-        setDrijfstangRapporten((rows||[]).map(r=>normaliseDrijfstang(r,positions)));
+        setDrijfstangRapporten((rows||[]).map(r=>registerRow("drijfstang_rapporten",r,normaliseDrijfstang(r,positions))));
       }else if(isKrukasKlustype(wo.klustype)){
         const fase=wo.klustype==="krukas_na"?"after":wo.klustype==="krukas_voor"?"before":"inspection";
         let rows=await sb(`krukas_rapporten?werkorder_id=eq.${wo.id}&select=*&limit=1`);
         if(!rows||!rows.length){const k=makeKrukasRapport(fase);rows=await sb("krukas_rapporten",{method:"POST",body:JSON.stringify({werkorder_id:wo.id,...k})});}
-        setKrukasRapport(normaliseKrukas(rows?.[0],fase));
+        setKrukasRapport(registerRow("krukas_rapporten",rows?.[0],normaliseKrukas(rows?.[0],fase)));
       }
       let compRows=await sb(`component_rapporten?werkorder_id=eq.${wo.id}&rapport_type=eq.${encodeURIComponent(wo.klustype)}&select=*&order=created_at.asc&limit=1`);
       const checkLiners=wo.klustype==="voeringen_na"&&!wo.archived_at&&["open","teruggestuurd"].includes(wo.status);
@@ -5162,6 +5382,7 @@ function App() {
       }
       const filled=fillMissingLinerRemarks(compRows?.[0],seed);
       if(seed?.warning&&!filled?.data?.cylinderLiners?.cylinders?.some(row=>row?.remark))setLoadError(seed.warning);
+      registerRow("component_rapporten",compRows?.[0]);
       setComponentRapport(filled||null);
       if(mode==="kantoor"&&opened.status==="goedgekeurd"){
         const seen={...readSeenApprovals(monteurNaam),[opened.id]:approvalMarker(opened)};
@@ -5172,17 +5393,17 @@ function App() {
     }catch(e){setLoadError(e.message)}
   }
 
-  function debounce(fn,key="default"){
-    if(activeWerkorder?.archived_at)return;
-    if(!saveTimer.current)saveTimer.current=createReportSaveQueue({onPending:setSaving,onError:e=>setLoadError(e.message)});
-    saveTimer.current.schedule(fn,key);
-  }
-  async function flushPendingReportSaves(){if(saveTimer.current)await saveTimer.current.flush();}
-  function updateWerkbeschrijving(text){ setActiveWerkorder(p=>({...p,werkbeschrijving:text})); debounce(()=>sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify({werkbeschrijving:text}),prefer:"return=minimal"}),"description:"+activeWerkorder.id); }
-  function updateWerkorderProgress(patch){ setActiveWerkorder(p=>({...p,...patch})); debounce(()=>sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify(patch),prefer:"return=minimal"}),"meta:"+activeWerkorder.id+":"+Object.keys(patch).sort().join(",")); }
+
+
+
+
+
+
+  function updateWerkbeschrijving(text){updateWerkorderProgress({werkbeschrijving:text})}
+  function updateWerkorderProgress(patch){setActiveWerkorder(p=>({...p,...patch}));stageReport("werkorders",activeWerkorder.id,patch)}
   function saveComponentRapport(next){
     setComponentRapport(next);
-    if(next?.id) debounce(()=>sb(`component_rapporten?id=eq.${next.id}`,{method:"PATCH",body:JSON.stringify({template_code:next.template_code||null,markering:next.markering||"",data:next.data||{},onderdelen:next.onderdelen||[],remarks:next.remarks||""}),prefer:"return=minimal"}),"component:"+next.id);
+    if(next?.id) stageReport("component_rapporten",next.id,{template_code:next.template_code||null,markering:next.markering||"",data:next.data||{},onderdelen:next.onderdelen||[],remarks:next.remarks||""});
   }
   function updateComponentData(patch){ if(!componentRapport)return; saveComponentRapport({...componentRapport,data:{...(componentRapport.data||{}),...patch}}); }
   function addComponentPart(){ if(!componentRapport)return; const parts=[...(componentRapport.onderdelen||[]),{id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random()),ref:"",partNo:"",description:"",qty:1,status:"",remark:""}]; saveComponentRapport({...componentRapport,onderdelen:parts}); }
@@ -5215,20 +5436,26 @@ function App() {
     setActiveWerkorder(p=>({...p,...patch}));
     try{await sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify(patch),prefer:"return=minimal"});}catch(e){setLoadError(e.message)}
   }
-  function scheduleSaveKop(kop){ debounce(async()=>{const row=kopToRow(kop,activeWerkorder.id); delete row.werkorder_id; delete row.nummer; await sb(`cilinderkop_rapporten?id=eq.${kop.id}`,{method:"PATCH",body:JSON.stringify(row),prefer:"return=minimal"}); if(activeWerkorder.status==="goedgekeurd"){await sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify({status:"ter_controle"}),prefer:"return=minimal"});setActiveWerkorder(p=>({...p,status:"ter_controle"}));}},"head:"+kop.id); }
+  function scheduleSaveKop(kop){
+   const row=kopToRow(kop,activeWerkorder.id);delete row.werkorder_id;delete row.nummer;
+   stageReport("cilinderkop_rapporten",kop.id,row,activeWerkorder.status==="goedgekeurd"?async()=>{
+    await sb("werkorders?id=eq."+activeWerkorder.id+"&status=eq.goedgekeurd",{method:"PATCH",body:JSON.stringify({status:"ter_controle"}),prefer:"return=minimal"});
+    setActiveWerkorder(p=>p?.id===activeWerkorder.id?{...p,status:"ter_controle"}:p);
+   }:null);
+  }
   function updateKop(index,patch){ setKoppen(prev=>{const next=prev.map((k,i)=>i===index?{...k,...patch}:k); scheduleSaveKop(next[index]); return next;}); }
   function updateRow(field,i,value){ setKoppen(prev=>prev.map((k,ki)=>{if(ki!==activeKop)return k; const rows=[...k[field]];rows[i]=value;const updated={...k,[field]:rows};scheduleSaveKop(updated);return updated;})); }
   function updateZuiger(patch){
-    setZuigerRapporten(prev=>{const next=prev.map((z,i)=>i===activeZuiger?{...z,...patch}:z); const z=next[activeZuiger]; if(z) debounce(()=>sb(`zuiger_rapporten?id=eq.${z.id}`,{method:"PATCH",body:JSON.stringify({markering:z.markering||"",type_variant:z.type_variant,metingen:z.metingen,remarks:z.remarks}),prefer:"return=minimal"})); return next;});
+    setZuigerRapporten(prev=>{const next=prev.map((z,i)=>i===activeZuiger?{...z,...patch}:z); const z=next[activeZuiger]; if(z) stageReport("zuiger_rapporten",z.id,{markering:z.markering||"",type_variant:z.type_variant,metingen:z.metingen,remarks:z.remarks}); return next;});
   }
   function updateDrijfstang(patch){
-    setDrijfstangRapporten(prev=>{const next=prev.map((d,i)=>i===activeDrijfstang?{...d,...(typeof patch==="function"?patch(d):patch)}:d);const d=next[activeDrijfstang];if(d)debounce(()=>sb(`drijfstang_rapporten?id=eq.${d.id}`,{method:"PATCH",body:JSON.stringify({markering:d.markering||"",metingen:d.metingen,fase:d.fase,serration_condition:d.serration_condition||"",cracks:d.cracks||"",new_bolts:d.new_bolts||"",straightness:d.straightness||"",remarks:d.remarks||""}),prefer:"return=minimal"}),"drijfstang:"+d.id);return next;});
+    setDrijfstangRapporten(prev=>{const next=prev.map((d,i)=>i===activeDrijfstang?{...d,...(typeof patch==="function"?patch(d):patch)}:d);const d=next[activeDrijfstang];if(d)stageReport("drijfstang_rapporten",d.id,{markering:d.markering||"",metingen:d.metingen,fase:d.fase,serration_condition:d.serration_condition||"",cracks:d.cracks||"",new_bolts:d.new_bolts||"",straightness:d.straightness||"",remarks:d.remarks||""});return next;});
   }
   function updateDrijfstangScheurinspectie(update){
     updateDrijfstang(d=>({metingen:{...d.metingen,scheurinspectie:{...update(d.metingen?.scheurinspectie||{}),inspecteur:monteurNaam}}}));
   }
   function updateDrijfstangMeting(index,key,value){const d=drijfstangRapporten[activeDrijfstang];if(!d)return;const positions=(d.metingen?.positions||[]).map((r,i)=>i===index?{...r,[key]:value}:r);updateDrijfstang({metingen:{...(d.metingen||{}),positions}});}
-  function updateKrukas(patch){setKrukasRapport(prev=>{const next={...(prev||makeKrukasRapport()),...patch};if(next.id)debounce(()=>sb(`krukas_rapporten?id=eq.${next.id}`,{method:"PATCH",body:JSON.stringify({fase:next.fase,main_journals:next.main_journals,crankpins:next.crankpins,eccentricity:next.eccentricity,flange_flywheel:next.flange_flywheel,ndt:next.ndt,width_thrustbearing:next.width_thrustbearing||"",hardness:next.hardness||"",cracks:next.cracks||"",remarks:next.remarks||""}),prefer:"return=minimal"}));return next;});}
+  function updateKrukas(patch){setKrukasRapport(prev=>{const next={...(prev||makeKrukasRapport()),...patch};if(next.id)stageReport("krukas_rapporten",next.id,{fase:next.fase,main_journals:next.main_journals,crankpins:next.crankpins,eccentricity:next.eccentricity,flange_flywheel:next.flange_flywheel,ndt:next.ndt,width_thrustbearing:next.width_thrustbearing||"",hardness:next.hardness||"",cracks:next.cracks||"",remarks:next.remarks||""});return next;});}
   function updateKrukasRow(section,index,key,value){if(!krukasRapport)return;const arr=(krukasRapport[section]||[]).map((r,i)=>i===index?{...r,[key]:value}:r);updateKrukas({[section]:arr});}
   async function addKopPartPhoto(partIndex,phase,file){
     if(!file)return;try{const data=await compressImage(file);setKoppen(prev=>prev.map((k,ki)=>{if(ki!==activeKop)return k;const parts=(k.onderdelen||makeCylinderHeadParts()).map((p,pi)=>{if(pi!==partIndex)return p;const key=phase==="before"?"photosBefore":"photosAfter";return {...p,[key]:[...(p[key]||[]),data].slice(-4)};});const updated={...k,onderdelen:parts};scheduleSaveKop(updated);return updated;}));}catch(e){setLoadError(e.message);}
@@ -5345,7 +5572,7 @@ function App() {
      const partsModel=cylinderHeadPartsType(activeWerkorder.motortype,next.partsCatalogueModel).chosen||activeWerkorder.motortype;
      next={...next,before:syncCylinderInspectionParts(next.before,koppen,partsModel)};
     }
-    setKopKlantData(next); const patch={cilinderkop_klantdata:next}; if(activeWerkorder.status==="goedgekeurd") patch.status="ter_controle"; debounce(async()=>{await sb(`werkorders?id=eq.${activeWerkorder.id}`,{method:"PATCH",body:JSON.stringify(patch),prefer:"return=minimal"});},"customer:"+activeWerkorder.id); setActiveWerkorder(p=>({...p,...patch})); }
+    setKopKlantData(next); const patch={cilinderkop_klantdata:next}; if(activeWerkorder.status==="goedgekeurd") patch.status="ter_controle"; stageReport("werkorders",activeWerkorder.id,patch); setActiveWerkorder(p=>({...p,...patch})); }
   function setKopPhase(phase){ updateKopCustomer({...kopKlantData,activePhase:phase,[phase]:makeKopCustomerPhase(koppen,phase,kopKlantData?.[phase])}); }
   function updateKopCustomerCell(section,row,headIndex,value){ const phase=kopKlantData.activePhase||"before"; const p=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]); const arr=[...(p.matrix?.[section]?.[row]||[])]; arr[headIndex]=value; updateKopCustomer({...kopKlantData,[phase]:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}}); }
   async function addKopInspectionPhoto(phase,section,file){
@@ -5548,6 +5775,7 @@ function App() {
   }
   const alertDescriptions={kantoor:"nieuw goedgekeurd",controle:"ter controle",monteur:"terug voor aanpassing"};
   const nicoNav=(targetMode,targetView)=>{
+    if(view==="werkorder"&&saveTimer.current?.dirty()){flushPendingReportSaves().then(()=>{setMode(targetMode);setView(targetView);setActiveWerkorder(null);setNicoMenuOpen(false)}).catch(reportFailure);return;}
     if(mode===targetMode&&view==="overzicht"&&targetView==="overzicht"){
       if(mode==="monteur")loadMonteurLijst();else loadOverzicht();
     }
@@ -5853,7 +6081,7 @@ function App() {
 
   if(view==="werkorder"&&activeWerkorder){
     const lockedEngineType=activeWerkorder.motortype&&activeWerkorder.motortype!=="-"?activeWerkorder.motortype:"—";
-    const header=React.createElement("div",{style:{background:"#fff",borderBottom:`1px solid ${palette.line}`,padding:"14px 20px"}},React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:16,alignItems:"center",fontSize:13}},React.createElement("span",null,React.createElement("b",null,"Order "),activeWerkorder.werkopdracht?.order_nummer),React.createElement("span",null,React.createElement("b",null,"Vessel "),activeWerkorder.werkopdracht?.schip_klant),React.createElement("span",null,React.createElement("b",null,"Job type "),getKlustypeNaam(activeWerkorder.klustype)),React.createElement("span",null,React.createElement("b",null,"Engine type "),lockedEngineType),React.createElement(StatusBadge,{status:activeWerkorder.status}),activeWerkorder.status==="goedgekeurd"&&React.createElement("span",null,React.createElement("strong",null,"Approved by")," ",activeWerkorder.goedgekeurd_door||"Approver not recorded"),React.createElement("span",{style:{color:"#999"}},saving?"saving…":"saved"),(mode==="monteur"||mode==="kantoor")&&["open","teruggestuurd"].includes(activeWerkorder.status)&&btn(activeWerkorder.status==="teruggestuurd"?"Resubmit Report":"Submit Report",indienenTerControle,{marginLeft:"auto",background:palette.accent,color:"#fff",border:"none",fontWeight:800}),btn("← Back",()=>{setView("overzicht");setActiveWerkorder(null)})),React.createElement("div",{style:{marginTop:10,maxWidth:900}},React.createElement(WorkOrderNextAction,{order:activeWerkorder}),mode==="controle"&&magToewijzen(monteurNaam)&&React.createElement("div",{style:{marginBottom:12,padding:10,border:`1px solid ${palette.line}`,borderRadius:6,background:"#fafaf7"}},React.createElement("div",{style:{fontSize:12,fontWeight:800,marginBottom:7}},"ASSIGN TECHNICIANS"),React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:6}},...allTechnicians.map(n=>{const selected=assignedWorkOrderTechnicians(activeWerkorder).includes(n);return React.createElement("button",{type:"button",key:n,onClick:()=>toggleAssignedMonteur(n),style:{padding:"6px 9px",borderRadius:16,border:`1px solid ${selected?palette.accent:palette.line}`,background:selected?"#fbeee6":"#fff",cursor:"pointer",fontWeight:selected?700:500}},selected?"✓ "+n:n)})),React.createElement("div",{style:{fontSize:11,color:"#666",marginTop:7}},"Report history: ",werkorderMonteursTekst(activeWerkorder)||"no one yet"),
+    const header=React.createElement("div",{style:{background:"#fff",borderBottom:`1px solid ${palette.line}`,padding:"14px 20px"}},React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:16,alignItems:"center",fontSize:13}},React.createElement("span",null,React.createElement("b",null,"Order "),activeWerkorder.werkopdracht?.order_nummer),React.createElement("span",null,React.createElement("b",null,"Vessel "),activeWerkorder.werkopdracht?.schip_klant),React.createElement("span",null,React.createElement("b",null,"Job type "),getKlustypeNaam(activeWerkorder.klustype)),React.createElement("span",null,React.createElement("b",null,"Engine type "),lockedEngineType),React.createElement(StatusBadge,{status:activeWerkorder.status}),activeWerkorder.status==="goedgekeurd"&&React.createElement("span",null,React.createElement("strong",null,"Approved by")," ",activeWerkorder.goedgekeurd_door||"Approver not recorded"),React.createElement("span",{role:"status",style:{color:saveIssue?"#9a2c15":saving?"#865400":"#24634a",fontWeight:600}},saveIssue||(saving?"Bezig met opslaan…":"Opgeslagen")),saveIssue&&btn("Opnieuw proberen / verschil bekijken",retryReportSave),!saveIssue&&btn(remoteNotice?"Wijzigingen van collega laden":"Vernieuwen",()=>openWerkorder(activeWerkorder,activeWerkorder.werkopdracht)),(mode==="monteur"||mode==="kantoor")&&["open","teruggestuurd"].includes(activeWerkorder.status)&&btn(activeWerkorder.status==="teruggestuurd"?"Resubmit Report":"Submit Report",indienenTerControle,{marginLeft:"auto",background:palette.accent,color:"#fff",border:"none",fontWeight:800}),btn("← Back",()=>nicoNav(mode,"overzicht"))),React.createElement("div",{style:{marginTop:10,maxWidth:900}},React.createElement(WorkOrderNextAction,{order:activeWerkorder}),mode==="controle"&&magToewijzen(monteurNaam)&&React.createElement("div",{style:{marginBottom:12,padding:10,border:`1px solid ${palette.line}`,borderRadius:6,background:"#fafaf7"}},React.createElement("div",{style:{fontSize:12,fontWeight:800,marginBottom:7}},"ASSIGN TECHNICIANS"),React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:6}},...allTechnicians.map(n=>{const selected=assignedWorkOrderTechnicians(activeWerkorder).includes(n);return React.createElement("button",{type:"button",key:n,onClick:()=>toggleAssignedMonteur(n),style:{padding:"6px 9px",borderRadius:16,border:`1px solid ${selected?palette.accent:palette.line}`,background:selected?"#fbeee6":"#fff",cursor:"pointer",fontWeight:selected?700:500}},selected?"✓ "+n:n)})),React.createElement("div",{style:{fontSize:11,color:"#666",marginTop:7}},"Report history: ",werkorderMonteursTekst(activeWerkorder)||"no one yet"),
 React.createElement("button",{type:"button",onClick:()=>{setShowAddTechnician(v=>!v);setTechnicianError("");setTechnicianNotice("");},style:{marginTop:10,padding:"7px 10px",border:"1px solid #bbb",borderRadius:5,background:"#fff",cursor:"pointer"}},showAddTechnician?"Cancel":"+ Add technician"),
 showAddTechnician&&React.createElement("form",{onSubmit:e=>{e.preventDefault();addTechnician();},style:{display:"flex",gap:8,alignItems:"end",flexWrap:"wrap",marginTop:10}},React.createElement(Field,{label:"Technician name"},React.createElement("input",{value:newTechnicianName,onChange:e=>setNewTechnicianName(e.target.value),maxLength:80,disabled:savingTechnician,autoFocus:true,placeholder:"Full name",style:inputStyle})),React.createElement("button",{type:"submit",disabled:savingTechnician||!normaliseTechnicianName(newTechnicianName),style:{padding:10,border:0,borderRadius:5,background:palette.accent,color:"#fff"}},savingTechnician?"Saving…":"Save technician")),
 technicianError&&React.createElement("div",{role:"alert",style:{marginTop:8,color:"#a42b24",fontSize:12}},technicianError),
