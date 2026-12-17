@@ -107,7 +107,6 @@ body { background:var(--nv-bg); color:var(--nv-ink); }
 .nv-head-numbers { display:flex; flex:1; min-width:0; gap:6px; overflow-x:auto; padding:8px 6px; overscroll-behavior-x:contain; }
 .nv-head-numbers button { display:flex; flex:none; align-items:center; justify-content:center; gap:5px; min-width:44px; min-height:44px; padding:6px 10px; border:1px solid #c9d8e5; border-radius:7px; color:var(--nv-ink); background:#fff; font-size:16px; font-weight:650; cursor:pointer; }
 .nv-head-numbers button[aria-pressed=true] { color:#fff; background:var(--nv-blue); border-color:var(--nv-blue); }
-.nv-head-numbers span { color:white; background:#bd3025; font-size:11px; border-radius:10px; padding:2px 6px; }
 .nv-head-layout :is(input,textarea,select,button) { scroll-margin-top:calc(var(--nv-head-offset,65px) + 82px); }
 @media(max-width:600px){.nv-head-switch{gap:4px;padding:0 6px}.nv-head-switch strong{font-size:12px}.nv-head-body{padding:10px!important}}
 @media print{.nv-head-switch{display:none}}
@@ -4744,7 +4743,7 @@ function activeJobs(jobs){
  return jobs.map(job=>({...job,werkorders:(job.werkorders||[]).filter(w=>!w.archived_at)}))
  .filter((job,i)=>job.werkorders.length||!jobs[i].werkorders?.length);
 }
-function CylinderHeadSwitcher({heads,active,onSelect,countRejected}){
+function CylinderHeadSwitcher({heads,active,onSelect}){
  const ref=React.useRef(null);
  React.useLayoutEffect(()=>{
   const root=ref.current?.closest(".nv-head-layout");
@@ -4767,8 +4766,7 @@ function CylinderHeadSwitcher({heads,active,onSelect,countRejected}){
  return React.createElement("nav",{className:"nv-head-switch","aria-label":"Cilinderkop kiezen"},
   React.createElement("strong",null,"Cilinderkop ",heads[active]?.nummer),
   React.createElement("div",{ref,className:"nv-head-numbers"},heads.map((k,i)=>{
-   const count=countRejected(k);
-   return React.createElement("button",{key:k.id||i,type:"button","aria-pressed":i===active,"aria-label":"Cilinderkop "+k.nummer+(count?", "+count+" afkeur":""),onClick:()=>onSelect(i)},k.nummer,count>0&&React.createElement("span",null,count));
+   return React.createElement("button",{key:k.id||i,type:"button","aria-pressed":i===active,"aria-label":"Cilinderkop "+k.nummer,onClick:()=>onSelect(i)},k.nummer);
   })));
 }
 function App() {
@@ -6538,7 +6536,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
       React.createElement("strong",null,"Seat ring"),seatFields,
       React.createElement("strong",null,"Additional valve measurements (Q/R)"),valveFields,stemFields,guideFields
     );
-    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,pdfExports,React.createElement("div",{className:"nv-head-layout"},React.createElement(CylinderHeadSwitcher,{heads:koppen,active:activeKop,onSelect:setActiveKop,countRejected}),React.createElement("div",{className:"nv-head-body",style:{padding:20,maxWidth:1050,minWidth:0}},React.createElement("div",{style:{display:"flex",gap:6,marginBottom:14,alignItems:"center",flexWrap:"wrap"}},[[1,"BEFORE – Inspection & Measurements"],[3,"AFTER – Assembly & Testing"]].map(([p,label])=>btn(label,()=>setActivePage(p),{background:(p===1?activePage!==3:activePage===3)?palette.accent:"#fff",color:(p===1?activePage!==3:activePage===3)?"#fff":palette.ink,border:`1px solid ${(p===1?activePage!==3:activePage===3)?palette.accent:palette.line}`})),canDownloadCustomerReports&&btn(activePage===3&&assemblyReleased?"Download Assembly Report":"Download Inspection Report",()=>downloadKopPdf(activePage===3&&assemblyReleased?"after":"before")),canExportApprovedParts&&btn("Download onderdelenlijst "+(partsPhase==="before"?"VOOR":"NA")+" (Excel)",()=>exportKopPartsExcel(activeWerkorder,kopKlantData[partsPhase],partsPhase,kopKlantData)),canManageCylinderReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Workshop Report",()=>setKopView("intern"),{background:palette.accent,color:"#fff",border:"none"}),btn("Customer Report",()=>setKopView("customer")))),false&&React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:14,marginBottom:12}},
+    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,pdfExports,React.createElement("div",{className:"nv-head-layout"},React.createElement(CylinderHeadSwitcher,{heads:koppen,active:activeKop,onSelect:setActiveKop}),React.createElement("div",{className:"nv-head-body",style:{padding:20,maxWidth:1050,minWidth:0}},React.createElement("div",{style:{display:"flex",gap:6,marginBottom:14,alignItems:"center",flexWrap:"wrap"}},[[1,"BEFORE – Inspection & Measurements"],[3,"AFTER – Assembly & Testing"]].map(([p,label])=>btn(label,()=>setActivePage(p),{background:(p===1?activePage!==3:activePage===3)?palette.accent:"#fff",color:(p===1?activePage!==3:activePage===3)?"#fff":palette.ink,border:`1px solid ${(p===1?activePage!==3:activePage===3)?palette.accent:palette.line}`})),canDownloadCustomerReports&&btn(activePage===3&&assemblyReleased?"Download Assembly Report":"Download Inspection Report",()=>downloadKopPdf(activePage===3&&assemblyReleased?"after":"before")),canExportApprovedParts&&btn("Download onderdelenlijst "+(partsPhase==="before"?"VOOR":"NA")+" (Excel)",()=>exportKopPartsExcel(activeWerkorder,kopKlantData[partsPhase],partsPhase,kopKlantData)),canManageCylinderReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Workshop Report",()=>setKopView("intern"),{background:palette.accent,color:"#fff",border:"none"}),btn("Customer Report",()=>setKopView("customer")))),false&&React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:14,marginBottom:12}},
  React.createElement("strong",null,"AFTER release — customer approval and parts"),
  React.createElement("div",{style:{fontSize:12,color:"#555",margin:"6px 0 10px"}},"Both confirmations are required to release AFTER for each cylinder head."),
  ...[["customerApproved","Customer approval received"],["partsReceived","Required parts received"]].map(([key,label])=>React.createElement("label",{key,style:{display:"flex",gap:8,alignItems:"center",margin:"7px 0",fontSize:13}},
