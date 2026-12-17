@@ -101,6 +101,16 @@ body { background:var(--nv-bg); color:var(--nv-ink); }
 }
 @media(prefers-reduced-motion:reduce) { .nv-sidebar { transition:none; } }
 @media print { .nv-sidebar,.nv-topbar { display:none!important; } .nv-shell { padding-left:0; } }
+.nv-head-layout { display:block; min-width:0; }
+.nv-head-switch { position:sticky; top:var(--nv-head-offset,65px); z-index:20; display:flex; align-items:center; gap:12px; background:white; padding:0 16px; border-bottom:1px solid var(--nv-line); box-shadow:0 3px 8px #102d4710; }
+.nv-head-switch strong { font-size:14px; white-space:nowrap; color:var(--nv-navy); }
+.nv-head-numbers { display:flex; flex:1; min-width:0; gap:6px; overflow-x:auto; padding:8px 6px; overscroll-behavior-x:contain; }
+.nv-head-numbers button { display:flex; flex:none; align-items:center; justify-content:center; gap:5px; min-width:44px; min-height:44px; padding:6px 10px; border:1px solid #c9d8e5; border-radius:7px; color:var(--nv-ink); background:#fff; font-size:16px; font-weight:650; cursor:pointer; }
+.nv-head-numbers button[aria-pressed=true] { color:#fff; background:var(--nv-blue); border-color:var(--nv-blue); }
+.nv-head-numbers span { color:white; background:#bd3025; font-size:11px; border-radius:10px; padding:2px 6px; }
+.nv-head-layout :is(input,textarea,select,button) { scroll-margin-top:calc(var(--nv-head-offset,65px) + 82px); }
+@media(max-width:600px){.nv-head-switch{gap:4px;padding:0 6px}.nv-head-switch strong{font-size:12px}.nv-head-body{padding:10px!important}}
+@media print{.nv-head-switch{display:none}}
 
 </style>
 </head>
@@ -4734,6 +4744,33 @@ function activeJobs(jobs){
  return jobs.map(job=>({...job,werkorders:(job.werkorders||[]).filter(w=>!w.archived_at)}))
  .filter((job,i)=>job.werkorders.length||!jobs[i].werkorders?.length);
 }
+function CylinderHeadSwitcher({heads,active,onSelect,countRejected}){
+ const ref=React.useRef(null);
+ React.useLayoutEffect(()=>{
+  const root=ref.current?.closest(".nv-head-layout");
+  const header=root?.closest(".nv-shell")?.querySelector(".nv-topbar");
+  if(!root||!header)return;
+  const resize=()=>root.style.setProperty("--nv-head-offset",Math.ceil(header.getBoundingClientRect().height)+"px");
+  resize();
+  const observer=window.ResizeObserver?new ResizeObserver(resize):null;
+  observer?.observe(header);
+  window.addEventListener("resize",resize);
+  return ()=>{observer?.disconnect();window.removeEventListener("resize",resize)};
+ },[]);
+ React.useLayoutEffect(()=>{
+  const strip=ref.current,button=strip?.children[active];
+  if(!button)return;
+  const b=button.getBoundingClientRect(),r=strip.getBoundingClientRect();
+  if(b.left<r.left+5)strip.scrollLeft+=b.left-r.left-5;
+  else if(b.right>r.right-5)strip.scrollLeft+=b.right-r.right+5;
+ },[active,heads.length]);
+ return React.createElement("nav",{className:"nv-head-switch","aria-label":"Cilinderkop kiezen"},
+  React.createElement("strong",null,"Cilinderkop ",heads[active]?.nummer),
+  React.createElement("div",{ref,className:"nv-head-numbers"},heads.map((k,i)=>{
+   const count=countRejected(k);
+   return React.createElement("button",{key:k.id||i,type:"button","aria-pressed":i===active,"aria-label":"Cilinderkop "+k.nummer+(count?", "+count+" afkeur":""),onClick:()=>onSelect(i)},k.nummer,count>0&&React.createElement("span",null,count));
+  })));
+}
 function App() {
   const [archiveSearch,setArchiveSearch]=useState("");
   const [archiveOpen,setArchiveOpen]=useState(false);
@@ -6501,7 +6538,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
       React.createElement("strong",null,"Seat ring"),seatFields,
       React.createElement("strong",null,"Additional valve measurements (Q/R)"),valveFields,stemFields,guideFields
     );
-    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,pdfExports,React.createElement("div",{style:{display:"flex"}},React.createElement("div",{style:{width:190,background:"#fff",borderRight:`1px solid ${palette.line}`,padding:14}},React.createElement("b",{style:{fontSize:12}},"CYLINDER HEADS"),koppen.map((k,i)=>React.createElement("button",{key:i,onClick:()=>{setActiveKop(i);setActivePage(1)},style:{display:"flex",justifyContent:"space-between",width:"100%",padding:"9px 10px",marginTop:6,borderRadius:5,border:i===activeKop?`1px solid ${palette.accent}`:"1px solid transparent",background:i===activeKop?"#fbeee6":"transparent",cursor:"pointer"}},React.createElement("span",null,"Head ",k.nummer),countRejected(k)>0&&React.createElement("span",{style:{background:"#d9483a",color:"#fff",borderRadius:10,padding:"1px 6px",fontSize:10}},countRejected(k))))),React.createElement("div",{style:{flex:1,padding:20,maxWidth:900}},React.createElement("div",{style:{display:"flex",gap:6,marginBottom:14,alignItems:"center",flexWrap:"wrap"}},[[1,"BEFORE – Inspection & Measurements"],[3,"AFTER – Assembly & Testing"]].map(([p,label])=>btn(label,()=>setActivePage(p),{background:(p===1?activePage!==3:activePage===3)?palette.accent:"#fff",color:(p===1?activePage!==3:activePage===3)?"#fff":palette.ink,border:`1px solid ${(p===1?activePage!==3:activePage===3)?palette.accent:palette.line}`})),canDownloadCustomerReports&&btn(activePage===3&&assemblyReleased?"Download Assembly Report":"Download Inspection Report",()=>downloadKopPdf(activePage===3&&assemblyReleased?"after":"before")),canExportApprovedParts&&btn("Download onderdelenlijst "+(partsPhase==="before"?"VOOR":"NA")+" (Excel)",()=>exportKopPartsExcel(activeWerkorder,kopKlantData[partsPhase],partsPhase,kopKlantData)),canManageCylinderReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Workshop Report",()=>setKopView("intern"),{background:palette.accent,color:"#fff",border:"none"}),btn("Customer Report",()=>setKopView("customer")))),false&&React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:14,marginBottom:12}},
+    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,pdfExports,React.createElement("div",{className:"nv-head-layout"},React.createElement(CylinderHeadSwitcher,{heads:koppen,active:activeKop,onSelect:setActiveKop,countRejected}),React.createElement("div",{className:"nv-head-body",style:{padding:20,maxWidth:1050,minWidth:0}},React.createElement("div",{style:{display:"flex",gap:6,marginBottom:14,alignItems:"center",flexWrap:"wrap"}},[[1,"BEFORE – Inspection & Measurements"],[3,"AFTER – Assembly & Testing"]].map(([p,label])=>btn(label,()=>setActivePage(p),{background:(p===1?activePage!==3:activePage===3)?palette.accent:"#fff",color:(p===1?activePage!==3:activePage===3)?"#fff":palette.ink,border:`1px solid ${(p===1?activePage!==3:activePage===3)?palette.accent:palette.line}`})),canDownloadCustomerReports&&btn(activePage===3&&assemblyReleased?"Download Assembly Report":"Download Inspection Report",()=>downloadKopPdf(activePage===3&&assemblyReleased?"after":"before")),canExportApprovedParts&&btn("Download onderdelenlijst "+(partsPhase==="before"?"VOOR":"NA")+" (Excel)",()=>exportKopPartsExcel(activeWerkorder,kopKlantData[partsPhase],partsPhase,kopKlantData)),canManageCylinderReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},btn("Workshop Report",()=>setKopView("intern"),{background:palette.accent,color:"#fff",border:"none"}),btn("Customer Report",()=>setKopView("customer")))),false&&React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:14,marginBottom:12}},
  React.createElement("strong",null,"AFTER release — customer approval and parts"),
  React.createElement("div",{style:{fontSize:12,color:"#555",margin:"6px 0 10px"}},"Both confirmations are required to release AFTER for each cylinder head."),
  ...[["customerApproved","Customer approval received"],["partsReceived","Required parts received"]].map(([key,label])=>React.createElement("label",{key,style:{display:"flex",gap:8,alignItems:"center",margin:"7px 0",fontSize:13}},
