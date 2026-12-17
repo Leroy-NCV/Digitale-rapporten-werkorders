@@ -5795,7 +5795,6 @@ function App() {
           roleAlerts[m]>0&&React.createElement("span",{"aria-hidden":true,style:{marginLeft:"auto",minWidth:20,height:20,padding:"0 5px",
             display:"inline-flex",alignItems:"center",justifyContent:"center",borderRadius:999,background:"#b42318",
             color:"#fff",fontSize:11,fontWeight:800}},roleAlerts[m]))),
-        canAccessCustomerReports&&React.createElement("button",{type:"button","aria-current":view==="rapporten"?"page":undefined,onClick:()=>nicoNav(mode,"rapporten")},React.createElement(NicoIcon,{name:"report"}),"Reports"),
         mode==="kantoor"?React.createElement("button",{type:"button","aria-current":view==="klustypen"?"page":undefined,onClick:()=>nicoNav("kantoor","klustypen")},React.createElement(NicoIcon,{name:"settings"}),"Manage Job Types"):null,
         canAccessCustomerReports&&React.createElement("button",{type:"button","aria-current":view==="analyse"?"page":undefined,
           onClick:()=>nicoNav("kantoor","analyse"),style:{paddingLeft:24}
