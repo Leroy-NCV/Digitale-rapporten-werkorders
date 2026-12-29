@@ -24,3 +24,6 @@ MaK M25 Engineer’s Handbook (11.02.2000), p. 43, visueel gecontroleerd. Voor d
 
 ## 29 december 2026 – Uitgebreid M25-pomprapport
 Profiel mak25 telt tien velden. Naast de zes bestaande velden zijn temperatuurverschil, tandwielbout, pompdrager met/zonder PTO en draagbeeld opgenomen. Bronnen zijn het Engineer’s Handbook p. 43 en de tweetalige editie PDF p. 89–90 (11.02.2000). Draagbeeld kwalitatief vastleggen, criterium verifiëren. Geen interne slijtagegrenzen ingevuld. Supabase heeft in één bevestigd open componentrapport een profielkopie en motoraanduiding gekregen. Overige data bleven gelijk. Invoer- en klantcomponent met gesimuleerde React-weergave gecontroleerd, overige dertig profielen ongewijzigd. Controleer nog de fysieke pompuitvoering, live opmaak en pdf-paginering.
+
+## 29 december 2026 – Weergave MaK M25-koelwaterpomp
+Ontbrekende waarden blijven leeg. De bronkolom, bronvermeldingen en meldingen over onbekende grenzen zijn verborgen. Bekende montagewaarden blijven bij het meetpunt. Dit geldt ook voor opgeslagen mak25-profielen. Supabase alleen gelezen, bestaande profielkopie met tien velden bevestigd. Invoer en klantweergave gesimuleerd met nul, lege en ingevulde waarden en vergeleken met EY18. Controleer nog de live weergave en PDF.
