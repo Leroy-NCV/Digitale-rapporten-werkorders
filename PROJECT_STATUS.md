@@ -27,3 +27,6 @@ Profiel mak25 telt tien velden. Naast de zes bestaande velden zijn temperatuurve
 
 ## 29 december 2026 – Weergave MaK M25-koelwaterpomp
 Ontbrekende waarden blijven leeg. De bronkolom, bronvermeldingen en meldingen over onbekende grenzen zijn verborgen. Bekende montagewaarden blijven bij het meetpunt. Dit geldt ook voor opgeslagen mak25-profielen. Supabase alleen gelezen, bestaande profielkopie met tien velden bevestigd. Invoer en klantweergave gesimuleerd met nul, lege en ingevulde waarden en vergeleken met EY18. Controleer nog de live weergave en PDF.
+
+## 29 december 2026 – MaK M25 met negen meetpunten
+Temperatuurverschil tussen tandwiel en pompas verwijderd uit het profiel en bij oudere profielkopieën verborgen in invoer en klantrapport. Supabase alleen gelezen, geen temperatuurmeting aangetroffen bij de gecontroleerde order. Beide weergaven gesimuleerd met oud en nieuw profiel en EY18. GitHub teruggelezen. Live en PDF nog controleren.
