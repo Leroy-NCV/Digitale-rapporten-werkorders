@@ -30,3 +30,6 @@ Ontbrekende waarden blijven leeg. De bronkolom, bronvermeldingen en meldingen ov
 
 ## 29 december 2026 – MaK M25 met negen meetpunten
 Temperatuurverschil tussen tandwiel en pompas verwijderd uit het profiel en bij oudere profielkopieën verborgen in invoer en klantrapport. Supabase alleen gelezen, geen temperatuurmeting aangetroffen bij de gecontroleerde order. Beide weergaven gesimuleerd met oud en nieuw profiel en EY18. GitHub teruggelezen. Live en PDF nog controleren.
+
+## 29 december 2026 – Losse MaK M25-koelwaterpomp
+Pompdrager, 130 Nm en PTO-boutaantallen verwijderd uit het profiel en verborgen voor oude rapportkopieën. Acht meetpunten over. De 60 Nm betreft alleen de tandwielbout volgens p. 43 en PDF p. 90, niet bevestigd voor een moer. Invoer en klantweergave gesimuleerd met oud en nieuw profiel. Geen databasewijziging. Live weergave en PDF nog controleren.
