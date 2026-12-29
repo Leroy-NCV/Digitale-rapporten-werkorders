@@ -4,6 +4,9 @@ Eerste overdracht op 29 december 2026. Deze samenvatting bevat alleen de beschik
 ## Gecontroleerd
 De hoofdpagina index.html op main draagt de titel Nicoverken Werkplaats. De live omgeving en de inhoud van Supabase zijn nog niet gecontroleerd in deze overdracht.
 
+## Laatste live wijziging, bevestigd op 29 december 2026
+Volgens de gebruiker heet ‘Reparatie van de toerentalregelaar’ nu ‘Regulateur’ en zijn bestaande werkorders behouden. In index.html is gecontroleerd dat ‘Governor repair’ wordt weergegeven als ‘Regulateur’. De live omgeving en bestaande orders zijn bij deze controle niet afzonderlijk getest.
+
 ## Werkafspraken en wensen
 - Monteurs openen een werkopdracht met het bijbehorende rapport, vinken uitgevoerde stappen af en voegen opmerkingen toe.
 - Klanten ontvangen een overzichtelijk pdf-rapport. Vergelijk de opmaak met het voorbeeld van een zuigerrapport.
