@@ -15,3 +15,6 @@ Volgens de gebruiker heet ‘Reparatie van de toerentalregelaar’ nu ‘Regulat
 
 ## Volgende stap
 Controleer eerst welke functies en manuals al in GitHub en Supabase staan. Test daarna met een proefopdracht het openen, afvinken, opslaan, heropenen en exporteren naar pdf. Noteer ontbrekende gegevens en testresultaten vóór de werkplaatsproef.
+
+## 29 december 2026 – MaK M25 koelwaterpomp
+In assets/cooling-water-pump-reports-v1.js staat nu MaK M25 (MAK25) voor werkorder, rapport en voorbeeld. Vier meetvelden zonder fabrieksgrenzen of tekening. Controleer de pompvariant en bijbehorende handleiding vóór toevoeging van grenswaarden. Selectie op naam en profiel-ID en bestaande N260-keuze getest. Supabase alleen gelezen. Een recente pomporder heeft nog geen type, eerst bevestigen welke order het betreft. Volgende stap is live selectie, opslaan, heropenen en pdf controleren.
