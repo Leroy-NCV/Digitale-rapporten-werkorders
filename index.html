@@ -2053,7 +2053,7 @@ function CatalogueDrawing({catalogue,component}){
  if(!path)return React.createElement("p",{role:"status"},state?.error?"De OEM-tekening kon niet worden geladen.":"Tekening laden…");
  const download=path.startsWith("data:image/");
  return React.createElement("a",{href:path,...(download?{download:(catalogue.makPump?"MaK-":"Yanmar-")+catalogue.key+"-figuur-"+catalogue.fig+(catalogue.makPump&&path.startsWith("data:image/jpeg")?".jpg":".png")}:{target:"_blank",rel:"noopener"})},
-  React.createElement("img",{src:path,alt:(catalogue.makPump?"":"Yanmar ")+catalogue.title+" — "+component+". Explosietekening met positienummers, figuur "+catalogue.fig+".",width:catalogue.width,height:catalogue.height,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
+  React.createElement("img",{src:path,alt:(catalogue.makPump?"":"Yanmar ")+catalogue.title+" — "+component+(catalogue.makPump?". Doorsnede met positienummers, plaat ":". Explosietekening met positienummers, figuur ")+catalogue.fig+".",width:catalogue.width,height:catalogue.height,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
   React.createElement("span",{style:{display:"block",textAlign:"center",fontSize:12,marginTop:4}},(download?"Download figuur ":"Vergroot figuur ")+catalogue.fig)
  );
 }
@@ -2253,7 +2253,18 @@ function ComponentPartsCatalogue({werkorder,report,templates,onSave,canExport,bt
  const pumpReport=isCoolingPumpReport(werkorder.klustype)?coolingPumpSelectedProfile(report,werkorder):null;
  if(pumpReport)werkorder={...werkorder,motortype:pumpReport.id==="mak25"?"MaK M25":pumpReport.label};
  const {catalogue,allowedModels,fixed,model,choices}=selectedComponentPartsCatalogue(templates,werkorder,selection);
- if(catalogue?.makPump)catalogue.path=report.data?.illustration_image||null;
+ const pumpKey=catalogue?.makPump?catalogue.key:null;
+ const localDrawing=report.data?.illustration_image;
+ const [pumpDrawing,setPumpDrawing]=useState(null);
+ useEffect(()=>{
+  if(!pumpKey||localDrawing)return;
+  let active=true;
+  loadCatalogueDrawing(pumpKey).then(path=>{
+   if(active)setPumpDrawing({key:pumpKey,path});
+  },()=>{if(active)setPumpDrawing(null);});
+  return ()=>{active=false;};
+ },[pumpKey,localDrawing,report.id]);
+ if(pumpKey)catalogue.path=localDrawing||(pumpDrawing?.key===pumpKey?pumpDrawing.path:null);
  const parts=report.onderdelen||[];
  const hasCatalogueParts=parts.some(part=>part.catalogueCode?.startsWith(YANMAR_OEM_TEMPLATE_PREFIX));
  const editable=!!report.id&&["open","teruggestuurd"].includes(werkorder.status);
