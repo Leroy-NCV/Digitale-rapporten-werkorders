@@ -2052,8 +2052,8 @@ function CatalogueDrawing({catalogue,component}){
  const path=catalogue.path||state?.path;
  if(!path)return React.createElement("p",{role:"status"},state?.error?"De OEM-tekening kon niet worden geladen.":"Tekening laden…");
  const download=path.startsWith("data:image/");
- return React.createElement("a",{href:path,...(download?{download:"Yanmar-"+catalogue.key+"-figuur-"+catalogue.fig+".png"}:{target:"_blank",rel:"noopener"})},
-  React.createElement("img",{src:path,alt:"Yanmar "+catalogue.title+" — "+component+". Explosietekening met positienummers, figuur "+catalogue.fig+".",width:catalogue.width,height:catalogue.height,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
+ return React.createElement("a",{href:path,...(download?{download:(catalogue.makPump?"MaK-":"Yanmar-")+catalogue.key+"-figuur-"+catalogue.fig+(catalogue.makPump&&path.startsWith("data:image/jpeg")?".jpg":".png")}:{target:"_blank",rel:"noopener"})},
+  React.createElement("img",{src:path,alt:(catalogue.makPump?"":"Yanmar ")+catalogue.title+" — "+component+". Explosietekening met positienummers, figuur "+catalogue.fig+".",width:catalogue.width,height:catalogue.height,style:{display:"block",width:"100%",height:"auto",maxWidth:460,margin:"0 auto"}}),
   React.createElement("span",{style:{display:"block",textAlign:"center",fontSize:12,marginTop:4}},(download?"Download figuur ":"Vergroot figuur ")+catalogue.fig)
  );
 }
@@ -2223,6 +2223,13 @@ function getConnectingRodPartsCatalogue(werkorder,report){
 }
 
 function selectedComponentPartsCatalogue(templates,werkorder,selection={}){
+ if(isCoolingPumpReport(werkorder.klustype)&&["MAKM25MAK25","MAKM25","MAK25","M25"].includes(String(werkorder.motortype||"").toUpperCase().replace(/[^A-Z0-9]/g,""))){
+  const row=templates.find(t=>t.code==="mak_m25_cw_pump"&&t.exact_parts&&t.report_codes.includes(werkorder.klustype));
+  const model="MaK M25";
+  const catalogue=row&&{key:row.code,title:model,book:"MaK M25/M32",fig:row.source_ref,makPump:true,notes:row.notes,
+   parts:row.parts.map(p=>[p.ref,p.partNo,p.descriptionNl||p.description,"Koelwaterpomp",(p.consumable?"Verbruiksartikel · ":"")+p.qty+" per pomp"])};
+  return {fixed:model,model,allowedModels:[model],choices:catalogue?[catalogue]:[],catalogue};
+ }
  const candidates=templates.filter(row=>row.code?.startsWith(YANMAR_OEM_TEMPLATE_PREFIX)&&row.exact_parts
   &&row.report_codes.includes(werkorder.klustype));
  const models=[...new Set(candidates.flatMap(oemCatalogueModels))];
@@ -2241,9 +2248,12 @@ function selectedComponentPartsCatalogue(templates,werkorder,selection={}){
 const OEM_COMPONENT_LABELS={
  lo_pump:"smeeroliepomp",cw_pump:"koelwaterpomp",injector:"verstuivers",fuel_pump:"brandstofinspuitpomp",rockerarms:"tuimelaars"
 };
-function ComponentPartsCatalogue({werkorder,report,templates,onSave,canExport,btn}){
+function ComponentPartsCatalogue({werkorder,report,templates,onSave,canExport,btn,onDrawing}){
  const selection=report.data?.oemPartsSelection||{};
+ const pumpReport=isCoolingPumpReport(werkorder.klustype)?coolingPumpSelectedProfile(report,werkorder):null;
+ if(pumpReport)werkorder={...werkorder,motortype:pumpReport.id==="mak25"?"MaK M25":pumpReport.label};
  const {catalogue,allowedModels,fixed,model,choices}=selectedComponentPartsCatalogue(templates,werkorder,selection);
+ if(catalogue?.makPump)catalogue.path=report.data?.illustration_image||null;
  const parts=report.onderdelen||[];
  const hasCatalogueParts=parts.some(part=>part.catalogueCode?.startsWith(YANMAR_OEM_TEMPLATE_PREFIX));
  const editable=!!report.id&&["open","teruggestuurd"].includes(werkorder.status);
@@ -2271,6 +2281,7 @@ function ComponentPartsCatalogue({werkorder,report,templates,onSave,canExport,bt
     ...choices.map(choice=>React.createElement("option",{key:choice.key,value:choice.key},choice.optionLabel+" · "+choice.book))
    )
   ),
+  catalogue?.makPump&&!catalogue.path&&editable&&onDrawing&&React.createElement("label",null,"Doorsnede van plaat "+catalogue.fig+" toevoegen ",React.createElement("input",{type:"file",accept:"image/*",onChange:e=>{onDrawing(e.target.files?.[0]);e.target.value=""}})),
   catalogue&&React.createElement(PartsCatalogueTable,{key:catalogue.key,catalogue,parts,phase,component,
    onChange:editable?onderdelen=>onSave({...report,onderdelen}):undefined
   })
@@ -2301,7 +2312,7 @@ async function exportYanmarComponentParts(werkorder,parts,catalogue,component,ph
 }
 
 function cataloguePartIndex(parts,ref,partNo,catalogue){
- const source=catalogue.book+" · fig. "+catalogue.fig+" · kolom "+catalogue.column+" · pos. "+ref;
+ const source=catalogue.book+" · fig. "+catalogue.fig+(catalogue.makPump?"":" · kolom "+catalogue.column)+" · pos. "+ref;
  return parts.findIndex(part=>part.partNo===partNo&&((part.catalogueCode===catalogue.key||
   (!part.catalogueCode&&catalogue.key==="n21"))&&part.catalogueRef===String(ref)||
   ((!part.headNo&&!part.position)&&(part.remark===source||part.remark?.startsWith(source+" · ")))));
@@ -2315,7 +2326,7 @@ function setCatalogueQuantity(parts,entry,qty,phase,catalogue){
   return qty===0?parts.filter((_,i)=>i!==index):parts.map((part,i)=>i===index?{...part,qty}:part);
  }
  if(qty===0)return parts;
- const source=catalogue.book+" · fig. "+catalogue.fig+" · kolom "+catalogue.column+" · pos. "+ref;
+ const source=catalogue.book+" · fig. "+catalogue.fig+(catalogue.makPump?"":" · kolom "+catalogue.column)+" · pos. "+ref;
  return [...parts,newKopPart({partNo,description,category,qty,catalogueRef:String(ref),catalogueCode:catalogue.key,action:phase==="after"?"RENEWED":"PROPOSED",remark:source+(catalogue.referenceOnly?" · Controleer uitvoering en revisie":"")+(note?" · "+note:"")})];
 }
 function CylinderInspectionPartSuggestions({parts=[],model}){
@@ -2346,15 +2357,15 @@ function PartsCatalogueTable({catalogue,parts=[],phase="before",onChange,compone
   React.createElement("h3",{style:{margin:"0 0 8px",fontSize:15}},(catalogue.referenceOnly?"Onderdelennaslag ":"Standaardonderdelen ")+catalogue.title+" — "+component),
   React.createElement("p",{style:{fontSize:12}},catalogue.referenceOnly?"Controleer vóór bestelling welke modelkolom, revisie en HFO-uitvoering van toepassing zijn.":phase==="after"?"Vul per onderdeel het aantal in dat is vervangen.":"Vul per onderdeel het benodigde aantal in."),
   onChange&&React.createElement("p",{style:{fontSize:13,fontWeight:600}},"Vink een onderdeel aan voor 1 stuk of vul direct het aantal in. Zet op 0 om te verwijderen."),
-  React.createElement("p",{style:{fontSize:12}},"Zoek het positienummer op de tekening en vergelijk het met de kolom Pos. in de lijst."),
-  React.createElement("p",{style:{fontSize:12}},"Yanmar "+catalogue.book+" · figuur "+catalogue.fig+
+  (!catalogue.makPump||catalogue.path)&&React.createElement("p",{style:{fontSize:12}},"Zoek het positienummer op de tekening en vergelijk het met de kolom Pos. in de lijst."),
+  React.createElement("p",{style:{fontSize:12}},(catalogue.makPump?"":"Yanmar ")+catalogue.book+" · figuur "+catalogue.fig+
    (catalogue.column?" · kolom "+catalogue.column:"")+(catalogue.pages?" · PDF-pagina "+catalogue.pages:"")+
    ". Controleer de figuurpositie en eventuele revisieregel op het motornummer.",
    catalogue.notes&&" "+catalogue.notes,
    catalogue.sourceModel&&" De brontekening toont "+catalogue.sourceModel+".",
    catalogue.source&&React.createElement(React.Fragment,null," ",React.createElement("a",{href:catalogue.source,target:"_blank",rel:"noopener"},"Open Yanmar-catalogus"))),
   React.createElement("div",{style:{display:"flex",flexWrap:"wrap",alignItems:"flex-start",gap:16}},
-   React.createElement("figure",{style:{flex:"1 1 270px",minWidth:0,margin:0}},
+   (!catalogue.makPump||catalogue.path)&&React.createElement("figure",{style:{flex:"1 1 270px",minWidth:0,margin:0}},
     React.createElement(CatalogueDrawing,{key:catalogue.key,catalogue,component})
    ),
    React.createElement("div",{style:{flex:"2 1 430px",minWidth:0,overflowX:"auto"}},
@@ -6553,7 +6564,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
         React.createElement(LOPumpProtocol,{report:componentRapport,onChange:updateComponentData,motortype:activeWerkorder.motortype,klustype:activeWerkorder.klustype}),
         React.createElement(InjectorInspectionReport,{report:componentRapport,onChange:updateComponentData}),
         React.createElement(CylinderLinerProtocol,{report:componentRapport,werkorder:activeWerkorder,onChange:updateComponentData}),
-        componentRapport&&React.createElement(ComponentPartsCatalogue,{werkorder:activeWerkorder,report:componentRapport,templates:partsTemplates,onSave:saveComponentRapport,canExport:canAccessCustomerReports,btn}),
+        componentRapport&&React.createElement(ComponentPartsCatalogue,{onDrawing:setComponentIllustration,werkorder:activeWerkorder,report:componentRapport,templates:partsTemplates,onSave:saveComponentRapport,canExport:canAccessCustomerReports,btn}),
         String(activeWerkorder.klustype||"").startsWith("governor")?React.createElement(GovernorTypeField,{report:{...componentRapport,motortype:activeWerkorder.motortype},onChange:updateComponentData}):null
       );
       return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg}},ModeSwitch,pageHeader,
