@@ -62,3 +62,6 @@ De onderdelenlijst gebruikt eerst de eigen werkorderafbeelding en daarna de cata
 
 ## 30 december 2026 – Doorsnede MaK M25 toegevoegd
 De via de app geüploade doorsnede B1.05.09.9.6437 AA staat nu ook in de actieve Supabase-catalogus mak_m25_cw_pump (27 onderdelen). De werkorder bleef ongewijzigd. De cataloguslader accepteert voor deze pomp ook JPEG. Identieke afbeeldingsdata, scriptsyntaxis en formaatcontrole getest. Het vorige open punt is opgelost. Controleer bij de eerstvolgende nieuwe pompwerkorder de weergave zonder eigen upload.
+
+## 30 december 2026 – Dubbele drijfstangmetingen
+Invoer en afdruk delen één tabel met Big End AA–EE en Small End FF–GG. Meting 1 gebruikt de bestaande velden, meting 2 gebruikt bigEnd2 en smallEnd2 in metingen.positions. Extra oude waarden blijven herkenbaar met een ster. Ovaliteit per reeks apart, aandacht bij overschrijding Big End in een van beide. Geen databasewijzigingen uitgevoerd. Syntaxis, 14 invoervakken, JSON-herladen, afdrukwaarden, extra historische waarde en afzonderlijke berekeningen lokaal gesimuleerd. Volgende controle bij gebruik is automatisch opslaan en afdrukken in de live app.
