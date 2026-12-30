@@ -50,3 +50,6 @@ Supabase parts_templates mak_m25_cw_pump aangevuld van negen naar 26 genummerde 
 
 ## 30 december 2026 – Identificatie koelwaterpompen
 Werkelijke motoraanduiding en artikelnummer pomp zijn uit invoer en klantweergave verwijderd. Serienummer pomp blijft zichtbaar. Geen opgeslagen gegevens gewijzigd. Syntaxis en beide weergaven voor alle 31 profielen gesimuleerd en de gepubliceerde code teruggelezen. Visuele PDF-controle staat nog open.
+
+## 30 december 2026 – Axiale speling koelwaterpompen
+In alle CW-rapporten, ook met opgeslagen profielversie, staat Axiale speling (mm) met VOOR, NA en beoordeling. Geen grenswaarde toegevoegd. Syntaxis en beide weergaven voor 31 profielen gecontroleerd met twee verschillende proefwaarden. Geen bestaande werkorders gewijzigd. Controleer nog de PDF-opmaak op de tablet.
