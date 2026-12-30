@@ -2034,7 +2034,7 @@ function loadCatalogueDrawing(code){
   const drawing=sb("parts_templates?select=illustration_data&actief=eq.true&code=eq."+encodeURIComponent(code))
    .then(rows=>{
     const path=rows?.[0]?.illustration_data;
-    if(!/^data:image\/png;base64,/i.test(path||""))throw new Error("De OEM-tekening is niet beschikbaar.");
+    if(!/^data:image\/png;base64,/i.test(path||"")&&!(code==="mak_m25_cw_pump"&&/^data:image\/jpeg;base64,/i.test(path||"")))throw new Error("De OEM-tekening is niet beschikbaar.");
     return path;
    }).catch(error=>{catalogueDrawings.delete(code);throw error;});
   catalogueDrawings.set(code,drawing);
