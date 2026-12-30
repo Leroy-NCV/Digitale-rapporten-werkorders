@@ -332,6 +332,15 @@ function englishChoice(value){
  const choices={ja:"Yes",nee:"No",nvt:"N/A","n.v.t.":"N/A",standaard:"Standard",goed:"OK",afgekeurd:"Rejected","geen actie nodig":"No action required","te reinigen":"To be cleaned",gereinigd:"Cleaned",vernieuwd:"Renewed","te vervangen":"To be renewed","te slijpen":"To be ground",geslepen:"Ground",slecht:"Poor",normaal:"Normal",nieuw:"New",gereviseerd:"Overhauled",gerepareerd:"Repaired"};
  return typeof value==="string"?(choices[value.toLowerCase()]??englishLabel(value)):value;
 }
+// Keep a stored value visible if the current template no longer offers it.
+function ReportSelect({children,value,...props}){
+ const options=React.Children.toArray(children);
+ const current=value??"";
+ if(current!==""&&!options.some(o=>String(o?.props?.value??o?.props?.children)===String(current))){
+  options.push(React.createElement("option",{key:"stored-value",value:current,disabled:true},String(current)));
+ }
+ return React.createElement("select",{...props,value:current},options);
+}
 function EnglishOption({children,...props}){
  const translate=value=>Array.isArray(value)?value.map(translate):englishChoice(value);
  return React.createElement("option",props,translate(children));
@@ -718,7 +727,7 @@ function YanmarEY18PocketMeasurements({kop,model,phase="before",onUpdate,readonl
    table(["Position","Measured Øa (mm)","Measured Øb (mm)","Result"],["S1","S2"].map(p=>row([p,field(p+"_inlet_a"),field(p+"_inlet_b"),"N/A"],p)))),
   heading("Exhaust valve seat pocket - E1 / E2"),
   !cylinderHeadLimitsUnverified(model)&&React.createElement(EY18Diagram,{name:"pocket",readonly}),
-  options.length>1&&(readonly?React.createElement("div",{style:{fontSize:10}},"Seat series: ",profile?.label||"Not selected"):React.createElement("label",null,"Valve seat series ",React.createElement("select",{value:profile?.id||"",onChange:e=>onUpdate("yanmar_pocket_series",{measured:e.target.value}),style:{padding:6,maxWidth:"100%"}},React.createElement(EnglishOption,{value:""},"Select by valve seat part number"),...options.map(p=>React.createElement(EnglishOption,{key:p.id,value:p.id},p.label+" ("+p.variants[0][3]+")"))))),
+  options.length>1&&(readonly?React.createElement("div",{style:{fontSize:10}},"Seat series: ",profile?.label||"Not selected"):React.createElement("label",null,"Valve seat series ",React.createElement(ReportSelect,{value:profile?.id||"",onChange:e=>onUpdate("yanmar_pocket_series",{measured:e.target.value}),style:{padding:6,maxWidth:"100%"}},React.createElement(EnglishOption,{value:""},"Select by valve seat part number"),...options.map(p=>React.createElement(EnglishOption,{key:p.id,value:p.id},p.label+" ("+p.variants[0][3]+")"))))),
   profile?table(["Version","Part no.","Pocket Øa limit (mm)","Pocket Øb limit (mm)"],profile.variants.map(([label,a,b,part])=>row([label,part,range(a,profile.aTolerance),range(b,profile.bTolerance)],part))):React.createElement("p",{style:{fontSize:12}},options.length?"Select the valve seat series to display the pocket limits.":readonly?"":"Exhaust pocket limits: Not specified."),
   table(["Position","Measured Øa (mm)","Measured Øb (mm)","Result"],["E1","E2"].map(p=>row([p,field(p+"_exhaust_a"),field(p+"_exhaust_b"),yanmarPocketResult(get(p+"_exhaust_a"),get(p+"_exhaust_b"),profile)],p))),
   React.createElement("div",{style:{fontSize:readonly?7.5:10,color:"#666"}},"Source: Yanmar Service News 08-2-G-10-013-L rev.3, 2022-06-08, table 1. Pocket dimensions a / b; lower tolerance 0.")
@@ -760,7 +769,7 @@ function NonYanmarDetailedMeasurements({kop,model,phase,onUpdate,readonly=false}
   const rows=applicable.map(pos=>React.createElement("tr",{key:pos},
    React.createElement("td",{style:td},pos),
    ...dims.map(dim=>React.createElement("td",{key:dim,style:td},oneCell("detail_"+phase+"_"+gi+"_"+pos+"_"+dim))),
-   React.createElement("td",{style:td},readonly?(stored["condition_"+phase+"_"+gi+"_"+pos]?.measured||"—"):React.createElement("select",{
+   React.createElement("td",{style:td},readonly?(stored["condition_"+phase+"_"+gi+"_"+pos]?.measured||"—"):React.createElement(ReportSelect,{
     value:stored["condition_"+phase+"_"+gi+"_"+pos]?.measured||"",
     onChange:e=>onUpdate("condition_"+phase+"_"+gi+"_"+pos,{measured:e.target.value}),
     style:{width:"100%",minWidth:155,padding:6,border:"1px solid #bbb",borderRadius:3}
@@ -927,10 +936,10 @@ function ChecklistTable({ rows, onChange }) {
       }
     },
     /* @__PURE__ */ React.createElement("span", { style: { fontSize: 14, color: "#1f231c" } }, headCheckLabel(row)),
-    isValveCondition(row)?React.createElement("select",{"data-no-translate":"true","aria-label":headCheckLabel(row),value:valveCondition(row.result),onChange:e=>onChange(i,{...row,result:e.target.value}),style:{...inputStyle,padding:"8px"}},
+    isValveCondition(row)?React.createElement(ReportSelect,{"data-no-translate":"true","aria-label":headCheckLabel(row),value:valveCondition(row.result),onChange:e=>onChange(i,{...row,result:e.target.value}),style:{...inputStyle,padding:"8px"}},
       ...["","OK","NOT OK","N/A"].map(value=>React.createElement("option",{key:value,value},value||"—"))
     ):    /* @__PURE__ */ React.createElement(
-      "select",
+      ReportSelect,
       {
         value: row.result,
         onChange: (e) => onChange(i, { ...row, result: e.target.value }),
@@ -1192,7 +1201,8 @@ function makeZuigerRapport(nummer=1) {
 function normaliseZuiger(row) {
   if (!row) return makeZuigerRapport(1);
   let metingen = row.metingen;
-  if (!metingen || Array.isArray(metingen) || !Array.isArray(metingen.angles)) metingen = makeZuigerRapport(row.nummer || 1).metingen;
+  if(!metingen||typeof metingen!=="object"||Array.isArray(metingen))metingen={};
+  if(!Array.isArray(metingen.angles))metingen={...metingen,angles:[]};
   const base=makeZuigerRapport(1).metingen;
   const angles = PISTON_ANGLES.map((angle, i) => ({ ...base.angles[i], ...(metingen.angles[i] || {}), angle }));
   return { ...row, metingen: {...base,...metingen,angles} };
@@ -1258,7 +1268,7 @@ function woodenCrateField(order,save,pending){
  return React.createElement("div",{style:{maxWidth:1050,margin:"12px auto",padding:"0 14px"}},
   React.createElement("label",{style:{display:"flex",alignItems:"center",flexWrap:"wrap",gap:12,padding:"10px 14px",border:"1px solid #cbd6de",background:"#fff",borderRadius:8,fontSize:14,fontWeight:600}},
   "Is de houten kist nog in goede staat?",
-  React.createElement("select",{disabled:locked||pending,value:order.wooden_crate_ok||"",style:{...inputStyle,width:"auto",minWidth:140},onChange:e=>save({wooden_crate_ok:e.target.value||null})},
+  React.createElement(ReportSelect,{disabled:locked||pending,value:order.wooden_crate_ok||"",style:{...inputStyle,width:"auto",minWidth:140},onChange:e=>save({wooden_crate_ok:e.target.value||null})},
   React.createElement("option",{value:""},"Maak een keuze"),...CRATE_OPTIONS.map(v=>React.createElement("option",{key:v,value:v},v)))));
 }
 function CustomerPistonReport({ werkorder, rapporten, template }) {
@@ -2097,13 +2107,13 @@ function CylinderHeadPartsCatalogue({model,selectedModel,selectedVariant,onSelec
  if(!available.length)return null;
  return React.createElement(React.Fragment,null,
   !fixed&&onSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Cilinderkopuitvoering volgens typeplaatje ",
-   React.createElement("select",{value:chosen,onChange:event=>onSelect(event.target.value)},
+   React.createElement(ReportSelect,{value:chosen,onChange:event=>onSelect(event.target.value)},
     React.createElement("option",{value:""},"Kies de volledige uitvoering"),
     ...available.map(type=>React.createElement("option",{key:type,value:type},isYanmarEY33(type)?type+" kW":type))
    )
   ),
   matches.length>1&&onVariantSelect&&React.createElement("label",{style:{display:"block",margin:"12px 0",fontSize:13}},"Gemonteerde cilinderkop volgens OEM-nummer ",
-   React.createElement("select",{value:catalogue?.key||"",onChange:event=>onVariantSelect(event.target.value)},
+   React.createElement(ReportSelect,{value:catalogue?.key||"",onChange:event=>onVariantSelect(event.target.value)},
     React.createElement("option",{value:""},"Kies de cilinderkopvariant volgens het onderdeelnummer"),
     ...matches.map(item=>React.createElement("option",{key:item.key,value:item.key},item.optionLabel))
    )
@@ -2248,14 +2258,14 @@ function ComponentPartsCatalogue({werkorder,report,templates,onSave,canExport,bt
    canExport&&werkorder.status==="goedgekeurd"&&catalogue&&btn("Download onderdelenlijst (Excel)",()=>exportYanmarComponentParts(werkorder,parts,catalogue,component,phase))
   ),
   !fixed&&React.createElement(Field,{label:"Motoruitvoering volgens typeplaatje"},
-   React.createElement("select",{value:model,disabled:!editable||hasCatalogueParts,style:inputStyle,
+   React.createElement(ReportSelect,{value:model,disabled:!editable||hasCatalogueParts,style:inputStyle,
     onChange:event=>changeSelection({model:event.target.value,catalogue:""})},
     React.createElement("option",{value:""},"Kies de volledige uitvoering"),
     ...allowedModels.map(name=>React.createElement("option",{key:name,value:name},name))
    )
   ),
   choices.length>1&&React.createElement(Field,{label:"Gemonteerde uitvoering volgens OEM-catalogus"},
-   React.createElement("select",{value:catalogue?.key||"",disabled:!editable||hasCatalogueParts,style:inputStyle,
+   React.createElement(ReportSelect,{value:catalogue?.key||"",disabled:!editable||hasCatalogueParts,style:inputStyle,
     onChange:event=>changeSelection({catalogue:event.target.value})},
     React.createElement("option",{value:""},"Kies de gemonteerde variant"),
     ...choices.map(choice=>React.createElement("option",{key:choice.key,value:choice.key},choice.optionLabel+" · "+choice.book))
@@ -2709,7 +2719,7 @@ function KopMatrixTable(props){
             const value=data&&data.matrix&&data.matrix[section]&&data.matrix[section][row]&&data.matrix[section][row][hi]!==undefined?data.matrix[section][row][hi]:"";
             if(!editable) return React.createElement("td",{key:hi,style:cell},value);
             if(section==="heliCoils") return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:2})},React.createElement("input",{type:"number",min:0,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,textAlign:"center",fontSize:11,padding:5}}));
-            return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:1})},React.createElement("select",{"data-no-translate":section==="rotator"?"true":undefined,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),title:value||"Select result",style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,background:"#fff",fontSize:9,padding:4}},kopDisplayOptions(section,phase,value).map(o=>React.createElement(EnglishOption,{key:o,value:o},o||"—"))));
+            return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:1})},React.createElement(ReportSelect,{"data-no-translate":section==="rotator"?"true":undefined,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),title:value||"Select result",style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,background:"#fff",fontSize:9,padding:4}},kopDisplayOptions(section,phase,value).map(o=>React.createElement(EnglishOption,{key:o,value:o},o||"—"))));
           })
         ))
       ];
@@ -2982,7 +2992,7 @@ function YanmarComponentConditions({data,headIndex=0,phase="before",onCellChange
    React.createElement("thead",null,React.createElement("tr",{style:{background:"#e6eef3"}},...["Position","Valve condition","Seat condition","Guide condition"].map(h=>React.createElement("th",{key:h,style:td},h)))),
    React.createElement("tbody",null,...["S1","S2","E1","E2"].map(pos=>React.createElement("tr",{key:pos},React.createElement("td",{style:td},pos),...["valves","seats","guides"].map(section=>{
     const value=data?.matrix?.[section]?.[pos]?.[headIndex]??"";
-    return React.createElement("td",{key:section,style:td},readonly?(englishChoice(value)||"—"):React.createElement("select",{"aria-label":pos+" "+section+" condition "+phase,value,onChange:e=>onCellChange(section,pos,headIndex,e.target.value),style:{width:"100%",minWidth:0,boxSizing:"border-box",padding:7,fontSize:12}},...kopDisplayOptions(section,phase,value).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"— Select condition —"))));
+    return React.createElement("td",{key:section,style:td},readonly?(englishChoice(value)||"—"):React.createElement(ReportSelect,{"aria-label":pos+" "+section+" condition "+phase,value,onChange:e=>onCellChange(section,pos,headIndex,e.target.value),style:{width:"100%",minWidth:0,boxSizing:"border-box",padding:7,fontSize:12}},...kopDisplayOptions(section,phase,value).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"— Select condition —"))));
    }))))
   )
  );
@@ -3179,7 +3189,7 @@ function CylinderCustomerEditor(props){
     React.createElement("div",{style:{background:"#fff",border:"1px solid "+palette.line,borderRadius:8,padding:18,marginBottom:14}},
       React.createElement("div",{style:{display:"flex",gap:10,alignItems:"end",flexWrap:"wrap"}},
         React.createElement(Field,{label:"Report phase"},
-          React.createElement("select",{value:phase,onChange:e=>setKopPhase(e.target.value),style:{...inputStyle,minWidth:150}},
+          React.createElement(ReportSelect,{value:phase,onChange:e=>setKopPhase(e.target.value),style:{...inputStyle,minWidth:150}},
             React.createElement(EnglishOption,{value:"before"},"BEFORE"),
             React.createElement(EnglishOption,{value:"after"},"AFTER")
           )
@@ -3203,7 +3213,7 @@ function CylinderCustomerEditor(props){
       React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10}},
         ...actionDefs.map(([key,label])=>
           React.createElement(Field,{key,label},
-            React.createElement("select",{value:(p.actions&&p.actions[key])||"",onChange:e=>updateKopCustomerAction(key,e.target.value),style:inputStyle},
+            React.createElement(ReportSelect,{value:(p.actions&&p.actions[key])||"",onChange:e=>updateKopCustomerAction(key,e.target.value),style:inputStyle},
               ...["","OK","N/A","DONE","NOT OK"].map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"—"))
             )
           )
@@ -3249,7 +3259,7 @@ function CylinderCustomerEditor(props){
                   React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("input",{value:part.headNo||"",onChange:e=>updatePart(i,"headNo",e.target.value),style:{...inputStyle,width:60}})),
                   React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("input",{value:part.category||"",onChange:e=>updatePart(i,"category",e.target.value),style:{...inputStyle,width:130}})),
                   React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("input",{value:part.position||"",onChange:e=>updatePart(i,"position",e.target.value),style:{...inputStyle,width:75}})),
-                  React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("select",{value:part.action||"",onChange:e=>updatePart(i,"action",e.target.value),style:{...inputStyle,width:115}},...["","PROPOSED","REQUIRED","RENEWED","REPAIRED","GRINDED"].map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"—")))),
+                  React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement(ReportSelect,{value:part.action||"",onChange:e=>updatePart(i,"action",e.target.value),style:{...inputStyle,width:115}},...["","PROPOSED","REQUIRED","RENEWED","REPAIRED","GRINDED"].map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"—")))),
                   React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("input",{type:"number",min:"0",step:"1",value:part.qty===undefined?1:part.qty,onChange:e=>updatePart(i,"qty",e.target.value),style:{...inputStyle,width:65}})),
                   React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("input",{value:part.partNo||"",onChange:e=>updatePart(i,"partNo",e.target.value),placeholder:"Part no.",style:{...inputStyle,width:130}})),
                   React.createElement("td",{style:{padding:4,borderBottom:"1px solid "+palette.line}},React.createElement("input",{value:part.description||"",onChange:e=>updatePart(i,"description",e.target.value),style:{...inputStyle,width:180}})),
@@ -3402,7 +3412,7 @@ function DrijfstangScheurinspectie({report,onChange,compact=false}){
   return React.createElement("section",{style:{marginTop:compact?"4mm":16,padding:compact?"2.5mm":12,border:"1px solid #cbd2da",borderRadius:compact?0:6,pageBreakInside:"avoid",fontSize:compact?9:13}},
     React.createElement("h3",{style:{margin:"0 0 6px",fontSize:compact?11:15}},compact?"Connecting rod "+report.nummer+" — Crack inspection":"Scheurinspectie"),
     compact?React.createElement("div",null,variant+" holes"):React.createElement("label",null,bewerkbaar?"Tekening ":"Voorbeeldtekening ",
-      React.createElement("select",{value:variant,onChange:e=>{
+      React.createElement(ReportSelect,{value:variant,onChange:e=>{
         const keuze=e.target.value;
         if(bewerkbaar)onChange(huidig=>({...huidig,variant:keuze}));
         else setVoorbeeldVariant(keuze);
@@ -3576,7 +3586,7 @@ function SpecialComponentReport({report,onChange,readonly=false,pumpCount=6}) {
   const field=(label,value,set,wide=false)=>React.createElement("label",{style:{display:"flex",flexDirection:"column",gap:3,flex:wide?"1 1 100%":"1 1 145px",minWidth:0,fontSize:12,fontWeight:600}},label,
     readonly?React.createElement("span",{style:{padding:"7px 6px",borderBottom:"1px solid #bbb",fontWeight:400}},value||"—"):
     React.createElement("input",{value:value||"",onChange:e=>set(e.target.value),style:{...inputStyle,width:"100%",boxSizing:"border-box",fontWeight:400}}));
-  const select=(value,set)=>readonly?React.createElement("span",null,value||"—"):React.createElement("select",{value:value||"",onChange:e=>set(e.target.value),style:{...inputStyle,padding:5}},Array.from(new Set(["","OK","NOT OK","N.A.",value||""])).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"—")));
+  const select=(value,set)=>readonly?React.createElement("span",null,value||"—"):React.createElement(ReportSelect,{value:value||"",onChange:e=>set(e.target.value),style:{...inputStyle,padding:5}},Array.from(new Set(["","OK","NOT OK","N.A.",value||""])).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"—")));
   const fuelPhotos=Array.isArray(d.fuelPumpReportPhotos)?d.fuelPumpReportPhotos:[];
   const [photoError,setPhotoError]=React.useState("");
   const addFuelPhotos=async(files)=>{
@@ -3585,7 +3595,7 @@ function SpecialComponentReport({report,onChange,readonly=false,pumpCount=6}) {
       setPhotoError("");
       const selected=Array.from(files);
       const compressed=await Promise.all(selected.map(file=>compressImage(file,900,.62)));
-      write({fuelPumpReportPhotos:[...fuelPhotos,...compressed]});
+      write(current=>({fuelPumpReportPhotos:[...(current.fuelPumpReportPhotos||[]),...compressed]}));
     }catch(e){setPhotoError(e.message||"Could not add the photo.");}
   };
   const photosSection=React.createElement("section",{style:{border:"1px solid #d4d8d1",padding:12,borderRadius:5,marginTop:15,pageBreakInside:"avoid"}},
@@ -3625,7 +3635,7 @@ function SpecialComponentReport({report,onChange,readonly=false,pumpCount=6}) {
               return React.createElement("tr",{key:j},
                 React.createElement("td",{style:{borderBottom:"1px solid #eee",padding:5}},name),
                 React.createElement("td",{style:{borderBottom:"1px solid #eee",padding:5}},select(item.result,v=>changeItem({result:v}))),
-                React.createElement("td",{style:{borderBottom:"1px solid #eee",padding:5}},readonly?(item.notes||"—"):React.createElement("select",{value:item.notes||"",onChange:e=>changeItem({notes:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box",padding:5}},Array.from(new Set(["",...(before?["To be cleaned","To be renewed","No action required"]:["Cleaned","Renewed"]),item.notes||""])).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"—"))))
+                React.createElement("td",{style:{borderBottom:"1px solid #eee",padding:5}},readonly?(item.notes||"—"):React.createElement(ReportSelect,{value:item.notes||"",onChange:e=>changeItem({notes:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box",padding:5}},Array.from(new Set(["",...(before?["To be cleaned","To be renewed","No action required"]:["Cleaned","Renewed"]),item.notes||""])).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"—"))))
               );
             }))
           ),
@@ -3677,7 +3687,7 @@ function GovernorTypeField({report,onChange,readonly=false}) {
       )
     )),
     React.createElement("h4",null,"Recommendation"),
-    readonly?React.createElement("div",{style:{padding:6,border:"1px solid #aab0b7"}},savedParts.recommendation||""):React.createElement("select",{value:savedParts.recommendation||"",onChange:e=>writeParts("recommendation",e.target.value),style:{width:"100%",maxWidth:"100%",padding:7,border:"1px solid #aab0b7",borderRadius:4}},React.createElement(EnglishOption,{value:""},"— Choose recommendation —"),React.createElement(EnglishOption,{value:"Governor to be ultrasonic cleaned and to be rebuild with standard overhaul kit and above-mentioned needed items."},"Governor to be ultrasonic cleaned and to be rebuild with standard overhaul kit and above-mentioned needed items."),React.createElement(EnglishOption,{value:"Rejected"},"Rejected"),...(savedParts.recommendation&&!["Rejected","Governor to be ultrasonic cleaned and to be rebuild with standard overhaul kit and above-mentioned needed items."].includes(savedParts.recommendation)?[React.createElement(EnglishOption,{key:"legacy",value:savedParts.recommendation},savedParts.recommendation)]:[])),
+    readonly?React.createElement("div",{style:{padding:6,border:"1px solid #aab0b7"}},savedParts.recommendation||""):React.createElement(ReportSelect,{value:savedParts.recommendation||"",onChange:e=>writeParts("recommendation",e.target.value),style:{width:"100%",maxWidth:"100%",padding:7,border:"1px solid #aab0b7",borderRadius:4}},React.createElement(EnglishOption,{value:""},"— Choose recommendation —"),React.createElement(EnglishOption,{value:"Governor to be ultrasonic cleaned and to be rebuild with standard overhaul kit and above-mentioned needed items."},"Governor to be ultrasonic cleaned and to be rebuild with standard overhaul kit and above-mentioned needed items."),React.createElement(EnglishOption,{value:"Rejected"},"Rejected"),...(savedParts.recommendation&&!["Rejected","Governor to be ultrasonic cleaned and to be rebuild with standard overhaul kit and above-mentioned needed items."].includes(savedParts.recommendation)?[React.createElement(EnglishOption,{key:"legacy",value:savedParts.recommendation},savedParts.recommendation)]:[])),
     React.createElement("h4",null,"Test-run"),
     React.createElement("table",{style:{width:"100%",borderCollapse:"collapse"}},
       React.createElement("thead",null,React.createElement("tr",null,...["No.","(+) Torque","(-) Torque","Oil press. (kg/cm3)","RPM"].map(x=>React.createElement("th",{key:x,style:{border:"1px solid #999"}},x)))),
@@ -3698,7 +3708,7 @@ function GovernorTypeField({report,onChange,readonly=false}) {
   );
   const governorDropdown=(label,key,options)=>React.createElement("label",{key,style:{display:"flex",flexDirection:"column",gap:4,fontSize:readonly?10:12,fontWeight:700}},label,
     readonly?React.createElement("div",{style:box},d[key]||""):
-    React.createElement("select",{value:d[key]||"",onChange:e=>write(key,e.target.value),style:box},
+    React.createElement(ReportSelect,{value:d[key]||"",onChange:e=>write(key,e.target.value),style:box},
       ...Array.from(new Set(["",...options,d[key]||""])).map(v=>React.createElement(EnglishOption,{value:v,key:v},v||"— Select —"))
     )
   );
@@ -3715,7 +3725,7 @@ function GovernorTypeField({report,onChange,readonly=false}) {
     React.createElement("h2",{style:{fontSize:readonly?14:18,margin:"0 0 10px",textAlign:"center"}},"GOVERNOR INSPECTION / REPAIR REPORT"),
     React.createElement("label",{style:{display:"block",fontWeight:700,fontSize:12,marginBottom:12}},"Governor type",
       readonly?React.createElement("div",{style:{...box,marginTop:4}},value||""):
-      React.createElement("select",{value,onChange:e=>onChange&&onChange({governor_type:e.target.value}),style:{...box,marginTop:4}},
+      React.createElement(ReportSelect,{value,onChange:e=>onChange&&onChange({governor_type:e.target.value}),style:{...box,marginTop:4}},
         ...Array.from(new Set(["","RHD 6","RHD 10","NZ61",value])).map(t=>React.createElement(EnglishOption,{key:t,value:t},t||"— Select type —"))
       )
     ),
@@ -3816,7 +3826,7 @@ function RockerArmProtocol({report,onChange,readonly=false}) {
     ),
     React.createElement("label",{style:{display:"flex",gap:9,alignItems:"center",fontSize:11,fontWeight:700}},"Shafts & bushings within limits:",
       readonly?React.createElement("span",null,d.withinLimits||""):
-      React.createElement("select",{value:d.withinLimits||"",onChange:e=>change({withinLimits:e.target.value}),style:{padding:5,border:"1px solid #bbc0b9"}},
+      React.createElement(ReportSelect,{value:d.withinLimits||"",onChange:e=>change({withinLimits:e.target.value}),style:{padding:5,border:"1px solid #bbc0b9"}},
         ...["","YES","NO"].map(x=>React.createElement(EnglishOption,{value:x,key:x},x||"— Select —"))
       )
     ),
@@ -3878,7 +3888,7 @@ function LOPumpProtocol({report,onChange,readonly=false,motortype="",klustype=""
   return React.createElement("section",{style:{marginTop:18,color:"#111",fontFamily:"Arial,sans-serif"}},
     React.createElement("h2",{style:{fontSize:readonly?14:18,textAlign:"center",marginBottom:12}},"LUBE OIL PUMP INSPECTION REPORT"),
     React.createElement("div",{style:{fontSize:11,marginBottom:6}},"Work order engine: "+(werkorderMotor||"Not selected")+" · Tolerance reference: "+(selectedMotor||"Not chosen")),
-    !readonly?React.createElement("label",{style:{display:"block",fontWeight:700,fontSize:12,marginBottom:10}},"Select the exact engine variant for tolerances",React.createElement("select",{value:selectedMotor,onChange:e=>update({tolerantieMotortype:e.target.value}),style:{display:"block",maxWidth:"100%",padding:"8px",marginTop:4,border:"1px solid #aeb7b9",borderRadius:5}},React.createElement(EnglishOption,{value:""},"Select engine variant"),...allowedMotors.sort((a,b)=>a.localeCompare(b,"en",{numeric:true})).map(m=>React.createElement(EnglishOption,{key:m,value:m},m)))):null,
+    !readonly?React.createElement("label",{style:{display:"block",fontWeight:700,fontSize:12,marginBottom:10}},"Select the exact engine variant for tolerances",React.createElement(ReportSelect,{value:selectedMotor,onChange:e=>update({tolerantieMotortype:e.target.value}),style:{display:"block",maxWidth:"100%",padding:"8px",marginTop:4,border:"1px solid #aeb7b9",borderRadius:5}},React.createElement(EnglishOption,{value:""},"Select engine variant"),...allowedMotors.sort((a,b)=>a.localeCompare(b,"en",{numeric:true})).map(m=>React.createElement(EnglishOption,{key:m,value:m},m)))):null,
     React.createElement("div",{style:{padding:"7px 9px",marginBottom:9,background:"#fff6e4",border:"1px solid #e4c68c",fontSize:readonly?9:11,fontWeight:700}},limits?"Historical Nicoverken limits for "+selectedMotor+"; not verified against manufacturer manuals.":"Select the exact engine variant. Values from other engine types are not prefilled."),
     detailMaten[selectedMotor]?React.createElement("div",{style:{border:"1px solid #aeb7b9",padding:10,marginBottom:12,fontSize:readonly?9:12}},
       React.createElement("strong",null,"Reference dimensions and tolerances – "+selectedMotor),
@@ -3947,7 +3957,7 @@ function InjectorInspectionReport({report,onChange,readonly=false}) {
    onChange({injectors:{...d,valves:a}});
  };
  const cell={border:"1px solid #b7bfc2",padding:readonly?3:5,fontSize:readonly?8:11};
- const options=(value,choices,fn)=>readonly?React.createElement("span",null,value||"—"):React.createElement("select",{value:value||"",onChange:e=>fn(e.target.value),style:{width:"100%",boxSizing:"border-box",fontSize:11,padding:5}},...choices.map(x=>React.createElement(EnglishOption,{value:x,key:x},x||"— Select —")));
+ const options=(value,choices,fn)=>readonly?React.createElement("span",null,value||"—"):React.createElement(ReportSelect,{value:value||"",onChange:e=>fn(e.target.value),style:{width:"100%",boxSizing:"border-box",fontSize:11,padding:5}},...choices.map(x=>React.createElement(EnglishOption,{value:x,key:x},x||"— Select —")));
  return React.createElement("section",{style:{fontFamily:"Arial,sans-serif",marginTop:13}},
   React.createElement("h2",{style:{fontSize:readonly?14:18,textAlign:"center",margin:"7px 0 12px"}},"FUEL INJECTION VALVE INSPECTION REPORT — "+(code.endsWith("_na")?"AFTER":"BEFORE")),
   React.createElement("div",{style:{fontSize:11,marginBottom:12}},"Reference Yanmar 6EY22LW · Opening pressure 280 ± 10 bar (only for this engine type)"),
@@ -4136,7 +4146,7 @@ function TurboCombinedReport({report,werkorder={},onChange,readonly=false}){
  const control=(path,label,{multiline=false,options=null}={})=>{
   const v=value(path),style={...inputStyle,width:"100%",minWidth:0,boxSizing:"border-box",fontSize:12,padding:6};
   if(readonly)return h("span",{style:{display:"block",minHeight:12,whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontWeight:400}},v===""?"—":String(v));
-  if(options)return h("select",{"aria-label":label,value:v,onChange:e=>write(path,e.target.value),style},...Array.from(new Set(["",...options,...(path==="model"?[]:[v])])).map(x=>h("option",{key:x,value:x},x||"—")));
+  if(options)return h(ReportSelect,{"aria-label":label,value:v,onChange:e=>write(path,e.target.value),style},...Array.from(new Set(["",...options,...(path==="model"?[]:[v])])).map(x=>h("option",{key:x,value:x},x||"—")));
   return h(multiline?"textarea":"input",{"aria-label":label,value:v,rows:multiline?3:undefined,onChange:e=>write(path,e.target.value),style:{...style,...(multiline?{resize:"vertical"}:{})}});
  };
  const field=(path,label,opts={})=>h("label",{key:path,style:{display:"flex",flexDirection:"column",gap:4,minWidth:0,fontSize:readonly?9:12,fontWeight:700}},label,control(path,label,opts));
@@ -4279,7 +4289,7 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
  const input=(path,label,opts={})=>{
   const v=get(path);
   if(readonly)return h("div",{style:{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:9,fontWeight:400}},v===""?blank:String(v));
-  if(opts.options)return h("select",{"aria-label":label,"data-cw-field":path,value:v,onChange:e=>set(path,e.target.value),style},...Array.from(new Set(["",...opts.options,v])).map(x=>h("option",{key:x,value:x},x||blank)));
+  if(opts.options)return h(ReportSelect,{"aria-label":label,"data-cw-field":path,value:v,onChange:e=>set(path,e.target.value),style},...Array.from(new Set(["",...opts.options,v])).map(x=>h("option",{key:x,value:x},x||blank)));
   return h(opts.multiline?"textarea":"input",{"aria-label":label,"data-cw-field":path,value:v,rows:opts.multiline?3:undefined,onChange:e=>set(path,e.target.value),style:{...style,...(opts.multiline?{resize:"vertical"}:{})}});
  };
  const field=(path,label,opts={})=>h("label",{key:path,style:{fontWeight:700,fontSize:readonly?9:12,display:"flex",flexDirection:"column",gap:5,minWidth:0}},label,input(path,label,opts));
@@ -4288,7 +4298,7 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
  const cell={padding:readonly?5:7,border:"1px solid #b8cbd8",fontSize:readonly?9:12,verticalAlign:"top",overflowWrap:"anywhere"};
  const table=(headers,rows)=>h("table",{style:{width:"100%",tableLayout:"fixed",borderCollapse:"collapse",marginBottom:12}},h("thead",null,h("tr",{style:{background:"#e3edf4"}},...headers.map(x=>h("th",{key:x,style:{...cell,textAlign:"left"}},x)))),h("tbody",null,...rows.map((r,i)=>h("tr",{key:i,style:{pageBreakInside:"avoid",background:i%2?"#f3f7fa":"#fff"}},...r.map((x,j)=>h("td",{key:j,style:cell},x))))));
  const heading=text=>h("h3",{style:{fontSize:readonly?12:15,color:"#145891",borderBottom:"1px solid #b8cbd8",paddingBottom:5}},text);
- const profileSelector=readonly?null:h("label",{style:{display:"block",fontWeight:700,fontSize:13}},"Pump type / manual variant",h("select",{"aria-label":"Pump type / manual variant",value:profile?.id||"",onChange:e=>selectProfile(e.target.value),style:{...style,marginTop:6}},h("option",{value:""},"Select the exact type and manual variant..."),...profiles.map(p=>h("option",{key:p.id,value:p.id},p.label))));
+ const profileSelector=readonly?null:h("label",{style:{display:"block",fontWeight:700,fontSize:13}},"Pump type / manual variant",h(ReportSelect,{"aria-label":"Pump type / manual variant",value:profile?.id||saved.selectedProfileId||"",onChange:e=>selectProfile(e.target.value),style:{...style,marginTop:6}},h("option",{value:""},"Select the exact type and manual variant..."),...profiles.map(p=>h("option",{key:p.id,value:p.id},p.label))));
  if(!profile)return h("div",null,profileSelector,h("p",{role:readonly?"alert":undefined},"Select the exact pump type before entering measurements or exporting."));
  const source=profile.source.file+" | PDF pages "+profile.source.pages.join(", ");
  const conditions=["OK","NOT OK"];
@@ -5459,7 +5469,8 @@ function App() {
     const latest=records.current.get("component_rapporten:"+componentRapport.id)?.last;
     if(!latest)return;
     const current={...componentRapport,...latest};
-    saveComponentRapport({...current,data:{...(current.data||{}),...patch}});
+    const delta=typeof patch==="function"?patch(current.data||{}):patch;
+    saveComponentRapport({...current,data:{...(current.data||{}),...delta}});
   }
   function addComponentPart(){ if(!componentRapport)return; const parts=[...(componentRapport.onderdelen||[]),{id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random()),ref:"",partNo:"",description:"",qty:1,status:"",remark:""}]; saveComponentRapport({...componentRapport,onderdelen:parts}); }
   function addOemComponentPart(part){
@@ -5501,7 +5512,7 @@ function App() {
   function updateKop(index,patch){ setKoppen(prev=>{const next=prev.map((k,i)=>i===index?{...k,...patch}:k); scheduleSaveKop(next[index]); return next;}); }
   function updateRow(field,i,value){ setKoppen(prev=>prev.map((k,ki)=>{if(ki!==activeKop)return k; const rows=[...k[field]];rows[i]=value;const updated={...k,[field]:rows};scheduleSaveKop(updated);return updated;})); }
   function updateZuiger(patch){
-    setZuigerRapporten(prev=>{const next=prev.map((z,i)=>i===activeZuiger?{...z,...patch}:z); const z=next[activeZuiger]; if(z) stageReport("zuiger_rapporten",z.id,{markering:z.markering||"",type_variant:z.type_variant,metingen:z.metingen,remarks:z.remarks}); return next;});
+    setZuigerRapporten(prev=>{const next=prev.map((z,i)=>i===activeZuiger?{...z,...(typeof patch==="function"?patch(z):patch)}:z); const z=next[activeZuiger]; if(z) stageReport("zuiger_rapporten",z.id,{markering:z.markering||"",type_variant:z.type_variant,metingen:z.metingen,remarks:z.remarks}); return next;});
   }
   function updateDrijfstang(patch){
     setDrijfstangRapporten(prev=>{const next=prev.map((d,i)=>i===activeDrijfstang?{...d,...(typeof patch==="function"?patch(d):patch)}:d);const d=next[activeDrijfstang];if(d)stageReport("drijfstang_rapporten",d.id,{markering:d.markering||"",metingen:d.metingen,fase:d.fase,serration_condition:d.serration_condition||"",cracks:d.cracks||"",new_bolts:d.new_bolts||"",straightness:d.straightness||"",remarks:d.remarks||""});return next;});
@@ -5509,17 +5520,19 @@ function App() {
   function updateDrijfstangScheurinspectie(update){
     updateDrijfstang(d=>({metingen:{...d.metingen,scheurinspectie:{...update(d.metingen?.scheurinspectie||{}),inspecteur:monteurNaam}}}));
   }
-  function updateDrijfstangMeting(index,key,value){const d=drijfstangRapporten[activeDrijfstang];if(!d)return;const positions=(d.metingen?.positions||[]).map((r,i)=>i===index?{...r,[key]:value}:r);updateDrijfstang({metingen:{...(d.metingen||{}),positions}});}
-  function updateKrukas(patch){setKrukasRapport(prev=>{const next={...(prev||makeKrukasRapport()),...patch};if(next.id)stageReport("krukas_rapporten",next.id,{fase:next.fase,main_journals:next.main_journals,crankpins:next.crankpins,eccentricity:next.eccentricity,flange_flywheel:next.flange_flywheel,ndt:next.ndt,width_thrustbearing:next.width_thrustbearing||"",hardness:next.hardness||"",cracks:next.cracks||"",remarks:next.remarks||""});return next;});}
-  function updateKrukasRow(section,index,key,value){if(!krukasRapport)return;const arr=(krukasRapport[section]||[]).map((r,i)=>i===index?{...r,[key]:value}:r);updateKrukas({[section]:arr});}
+  function updateDrijfstangMeting(index,key,value){
+    updateDrijfstang(d=>({metingen:{...d.metingen,positions:(d.metingen?.positions||[]).map((r,i)=>i===index?{...r,[key]:value}:r)}}));
+  }
+  function updateKrukas(patch){setKrukasRapport(prev=>{const next={...(prev||makeKrukasRapport()),...(typeof patch==="function"?patch(prev):patch)};if(next.id)stageReport("krukas_rapporten",next.id,{fase:next.fase,main_journals:next.main_journals,crankpins:next.crankpins,eccentricity:next.eccentricity,flange_flywheel:next.flange_flywheel,ndt:next.ndt,width_thrustbearing:next.width_thrustbearing||"",hardness:next.hardness||"",cracks:next.cracks||"",remarks:next.remarks||""});return next;});}
+  function updateKrukasRow(section,index,key,value){if(!krukasRapport)return;updateKrukas(k=>({[section]:(k[section]||[]).map((r,i)=>i===index?{...r,[key]:value}:r)}));}
   async function addKopPartPhoto(partIndex,phase,file){
-    if(!file)return;try{const data=await compressImage(file);setKoppen(prev=>prev.map((k,ki)=>{if(ki!==activeKop)return k;const parts=(k.onderdelen||makeCylinderHeadParts()).map((p,pi)=>{if(pi!==partIndex)return p;const key=phase==="before"?"photosBefore":"photosAfter";return {...p,[key]:[...(p[key]||[]),data].slice(-4)};});const updated={...k,onderdelen:parts};scheduleSaveKop(updated);return updated;}));}catch(e){setLoadError(e.message);}
+    const target=koppen[activeKop]?.id;if(!file||!target)return;try{const data=await compressImage(file);setKoppen(prev=>prev.map((k,ki)=>{if(k.id!==target)return k;const parts=(k.onderdelen||makeCylinderHeadParts()).map((p,pi)=>{if(pi!==partIndex)return p;const key=phase==="before"?"photosBefore":"photosAfter";return {...p,[key]:[...(p[key]||[]),data].slice(-4)};});const updated={...k,onderdelen:parts};scheduleSaveKop(updated);return updated;}));}catch(e){setLoadError(e.message);}
   }
   function updateKopPart(partIndex,key,value){setKoppen(prev=>prev.map((k,ki)=>{if(ki!==activeKop)return k;const parts=(k.onderdelen||makeCylinderHeadParts()).map((p,pi)=>pi===partIndex?{...p,[key]:value}:p);const updated={...k,onderdelen:parts};scheduleSaveKop(updated);return updated;}));}
   function updateZuigerMeting(angleIndex,key,value){
-    const z=zuigerRapporten[activeZuiger]; if(!z) return;
-    const angles=z.metingen.angles.map((r,i)=>i===angleIndex?{...r,[key]:value}:r);
-    updateZuiger({metingen:{...z.metingen,angles}});
+    updateZuiger(z=>({metingen:{...z.metingen,angles:z.metingen.angles.map((r,i)=>i===angleIndex?{...r,[key]:value}:r)}}));
+
+
   }
   async function downloadZuigerPdf(){
     if(!canDownloadCustomerReports)return;
@@ -5694,7 +5707,7 @@ function App() {
         ...(p.photos?.[key]||[]).map((photo,i)=>React.createElement("div",{key:i,style:{display:"flex",gap:10,marginBottom:10,alignItems:"flex-start"}},
           React.createElement("img",{src:photo.src,style:{width:105,height:95,objectFit:"cover"}}),
           React.createElement("div",{style:{flex:1}},
-            React.createElement("label",null,"Cylinder head No. ",React.createElement("select",{value:photo.headNo||"",onChange:e=>editKopInspectionPhoto(phase,key,i,{headNo:e.target.value})},...koppen.map(k=>React.createElement(EnglishOption,{key:k.nummer,value:String(k.nummer)},k.nummer)))),
+            React.createElement("label",null,"Cylinder head No. ",React.createElement(ReportSelect,{value:photo.headNo||"",onChange:e=>editKopInspectionPhoto(phase,key,i,{headNo:e.target.value})},...koppen.map(k=>React.createElement(EnglishOption,{key:k.nummer,value:String(k.nummer)},k.nummer)))),
             React.createElement("input",{placeholder:"Photo caption / finding",value:photo.caption||"",onChange:e=>editKopInspectionPhoto(phase,key,i,{caption:e.target.value}),style:{...inputStyle,display:"block",width:"100%",marginTop:5}}),
             React.createElement("button",{onClick:()=>removeKopInspectionPhoto(phase,key,i),style:{marginTop:5}},"Remove")
           )
@@ -6229,7 +6242,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
                 React.createElement("td",{style:{padding:4,borderBottom:`1px solid ${palette.line}`}},React.createElement("input",{value:p.partNo||"",onChange:e=>updateComponentPart(i,"partNo",e.target.value),style:{...inputStyle,width:120,padding:6}})),
                 React.createElement("td",{style:{padding:4,borderBottom:`1px solid ${palette.line}`}},React.createElement("input",{value:p.description||"",onChange:e=>updateComponentPart(i,"description",e.target.value),style:{...inputStyle,width:190,padding:6}})),
                 React.createElement("td",{style:{padding:4,borderBottom:`1px solid ${palette.line}`}},React.createElement("input",{type:"number",min:0,value:p.qty??1,onChange:e=>updateComponentPart(i,"qty",e.target.value),style:{...inputStyle,width:60,padding:6}})),
-                React.createElement("td",{style:{padding:4,borderBottom:`1px solid ${palette.line}`}},React.createElement("select",{value:p.status||"",onChange:e=>updateComponentPart(i,"status",e.target.value),style:{...inputStyle,padding:6}},React.createElement(EnglishOption,{value:""},"—"),React.createElement(EnglishOption,{value:"Required"},"Required"),React.createElement(EnglishOption,{value:"Ordered"},"Ordered"),React.createElement(EnglishOption,{value:"Renewed"},"Renewed"),React.createElement(EnglishOption,{value:"Installed"},"Installed"),React.createElement(EnglishOption,{value:"Repaired"},"Repaired"))),
+                React.createElement("td",{style:{padding:4,borderBottom:`1px solid ${palette.line}`}},React.createElement(ReportSelect,{value:p.status||"",onChange:e=>updateComponentPart(i,"status",e.target.value),style:{...inputStyle,padding:6}},React.createElement(EnglishOption,{value:""},"—"),React.createElement(EnglishOption,{value:"Required"},"Required"),React.createElement(EnglishOption,{value:"Ordered"},"Ordered"),React.createElement(EnglishOption,{value:"Renewed"},"Renewed"),React.createElement(EnglishOption,{value:"Installed"},"Installed"),React.createElement(EnglishOption,{value:"Repaired"},"Repaired"))),
                 React.createElement("td",{style:{padding:4,borderBottom:`1px solid ${palette.line}`}},React.createElement("input",{value:p.remark||"",onChange:e=>updateComponentPart(i,"remark",e.target.value),style:{...inputStyle,width:160,padding:6}})),
                 React.createElement("td",{style:{padding:4,borderBottom:`1px solid ${palette.line}`}},btn("×",()=>removeComponentPart(i),{padding:"5px 8px",color:"#a22"}))
               )),
@@ -6280,11 +6293,11 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
       const profiles=template?.tolerance_profiles||[];
       const monteurRapport=React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,padding:20,borderRadius:8}},
         React.createElement("div",{style:{display:"flex",gap:12,alignItems:"end",justifyContent:"space-between",flexWrap:"wrap",marginBottom:14}},
-          React.createElement(Field,{label:"Piston"},React.createElement("select",{value:activeZuiger,onChange:e=>setActiveZuiger(Number(e.target.value)),style:{...inputStyle,minWidth:180}},zuigerRapporten.map((r,i)=>React.createElement(EnglishOption,{key:r.id||i,value:i},`Zuiger ${r.nummer}${r.markering?` - ${r.markering}`:""}`)))),
+          React.createElement(Field,{label:"Piston"},React.createElement(ReportSelect,{value:activeZuiger,onChange:e=>setActiveZuiger(Number(e.target.value)),style:{...inputStyle,minWidth:180}},zuigerRapporten.map((r,i)=>React.createElement(EnglishOption,{key:r.id||i,value:i},`Zuiger ${r.nummer}${r.markering?` - ${r.markering}`:""}`)))),
           React.createElement(Field,{label:"Marking / number"},React.createElement(TextInput,{value:z.markering||"",onChange:e=>updateZuiger({markering:e.target.value}),placeholder:"E.g. 12, A17 or P-03",style:{minWidth:180}})),
-          React.createElement(Field,{label:"Dye check"},React.createElement("select",{value:z.metingen?.dye_check||"",onChange:e=>updateZuiger({metingen:{...z.metingen,dye_check:e.target.value}}),style:{...inputStyle,minWidth:140}},React.createElement(EnglishOption,{value:""},"—"),React.createElement(EnglishOption,{value:"OK"},"OK"),React.createElement(EnglishOption,{value:"NOT OK"},"NOT OK"))),pistonHasNVType(template)&&React.createElement(Field,{label:"Piston type"},React.createElement("select",{value:z.type_variant||"",onChange:e=>updateZuiger({type_variant:e.target.value}),style:{...inputStyle,minWidth:150}},React.createElement(EnglishOption,{value:""},"—"),React.createElement(EnglishOption,{value:"V"},"V-type"),React.createElement(EnglishOption,{value:"N"},"N-type"))),
+          React.createElement(Field,{label:"Dye check"},React.createElement(ReportSelect,{value:z.metingen?.dye_check||"",onChange:e=>updateZuiger({metingen:{...z.metingen,dye_check:e.target.value}}),style:{...inputStyle,minWidth:140}},React.createElement(EnglishOption,{value:""},"—"),React.createElement(EnglishOption,{value:"OK"},"OK"),React.createElement(EnglishOption,{value:"NOT OK"},"NOT OK"))),pistonHasNVType(template)&&React.createElement(Field,{label:"Piston type"},React.createElement(ReportSelect,{value:z.type_variant||"",onChange:e=>updateZuiger({type_variant:e.target.value}),style:{...inputStyle,minWidth:150}},React.createElement(EnglishOption,{value:""},"—"),React.createElement(EnglishOption,{value:"V"},"V-type"),React.createElement(EnglishOption,{value:"N"},"N-type"))),
           React.createElement(Field,{label:"Engine type / template"},React.createElement("div",null,template?.naam||lockedEngineType)),
-          profiles.length>1&&React.createElement(Field,{label:"Tolerance profile"},React.createElement("select",{value:z.metingen?.tolerance_profile||profiles[0]?.code||"",onChange:e=>updateZuiger({metingen:{...z.metingen,tolerance_profile:e.target.value}}),style:{...inputStyle,minWidth:140}},profiles.map(p=>React.createElement(EnglishOption,{key:p.code,value:p.code},p.label)))),
+          profiles.length>1&&React.createElement(Field,{label:"Tolerance profile"},React.createElement(ReportSelect,{value:z.metingen?.tolerance_profile||profiles[0]?.code||"",onChange:e=>updateZuiger({metingen:{...z.metingen,tolerance_profile:e.target.value}}),style:{...inputStyle,minWidth:140}},profiles.map(p=>React.createElement(EnglishOption,{key:p.code,value:p.code},p.label)))),
           canDownloadCustomerReports&&React.createElement("div",{style:{display:"flex",gap:8}},canAccessCustomerReports&&btn(showZuigerKlantRapport?"Technical Entry":"View Final Report",()=>setShowZuigerKlantRapport(v=>!v)),btn("Download Final Report",downloadZuigerPdf,{background:palette.accent,color:"#fff",border:"none"}))
         ),
         React.createElement("h2",{style:{margin:"0 0 10px",textAlign:"center",fontSize:18}},activeWerkorder.klustype==="zuiger_na"?"SIZE PROTOCOL PISTON - AFTER":"SIZE PROTOCOL PISTON - BEFORE"),
@@ -6348,7 +6361,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
           React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:8,padding:20}},
             React.createElement("div",{style:{display:"flex",alignItems:"end",gap:12,flexWrap:"wrap",marginBottom:12}},
               React.createElement(Field,{label:"Engine type / template"},React.createElement("div",null,template?.naam||lockedEngineType)),
-              React.createElement(Field,{label:"Connecting rod"},React.createElement("select",{value:activeDrijfstang,onChange:e=>setActiveDrijfstang(Number(e.target.value)),style:{...inputStyle,minWidth:180}},drijfstangRapporten.map((r,i)=>React.createElement(EnglishOption,{key:r.id||i,value:i},`Rod ${r.nummer}${r.markering?` - ${r.markering}`:""}`)))),
+              React.createElement(Field,{label:"Connecting rod"},React.createElement(ReportSelect,{value:activeDrijfstang,onChange:e=>setActiveDrijfstang(Number(e.target.value)),style:{...inputStyle,minWidth:180}},drijfstangRapporten.map((r,i)=>React.createElement(EnglishOption,{key:r.id||i,value:i},`Rod ${r.nummer}${r.markering?` - ${r.markering}`:""}`)))),
               React.createElement(Field,{label:"Marking"},React.createElement(TextInput,{value:d.markering||"",onChange:e=>updateDrijfstang({markering:e.target.value}),style:{minWidth:160}})),
               canDownloadCustomerReports&&React.createElement("div",{style:{marginLeft:"auto",display:"flex",gap:8}},canAccessCustomerReports&&btn(showDrijfstangKlantRapport?"Technical Entry":"View Final Report",()=>setShowDrijfstangKlantRapport(v=>!v)),btn("Download Combined Report",downloadDrijfstangPdf,{background:palette.accent,color:"#fff",border:"none"}))
             ),
@@ -6376,22 +6389,22 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
             )),
             React.createElement(ConnectingRodOvalitySummary,{report:d,template}),
             React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10,marginTop:14}},
-              React.createElement(Field,{label:"Serration condition"},React.createElement("select",{value:d.serration_condition||"",onChange:e=>updateDrijfstang({serration_condition:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},
+              React.createElement(Field,{label:"Serration condition"},React.createElement(ReportSelect,{value:d.serration_condition||"",onChange:e=>updateDrijfstang({serration_condition:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},
                 React.createElement(EnglishOption,{value:""},"— Select —"),
                 React.createElement(EnglishOption,{value:"OK"},"OK"),
                 React.createElement(EnglishOption,{value:"NOT OK"},"NOT OK")
               )),
-              React.createElement(Field,{label:"Cracks"},React.createElement("select",{value:d.cracks||"",onChange:e=>updateDrijfstang({cracks:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},
+              React.createElement(Field,{label:"Cracks"},React.createElement(ReportSelect,{value:d.cracks||"",onChange:e=>updateDrijfstang({cracks:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},
                 React.createElement(EnglishOption,{value:""},"— Select —"),
                 React.createElement(EnglishOption,{value:"YES"},"YES"),
                 React.createElement(EnglishOption,{value:"NO"},"NO")
               )),
-              React.createElement(Field,{label:"New bolts"},React.createElement("select",{value:d.new_bolts||"",onChange:e=>updateDrijfstang({new_bolts:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},
+              React.createElement(Field,{label:"New bolts"},React.createElement(ReportSelect,{value:d.new_bolts||"",onChange:e=>updateDrijfstang({new_bolts:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},
                 React.createElement(EnglishOption,{value:""},"— Select —"),
                 React.createElement(EnglishOption,{value:"YES"},"YES"),
                 React.createElement(EnglishOption,{value:"NO"},"NO")
               )),
-              React.createElement(Field,{label:"Straightness"},React.createElement("select",{value:d.straightness||"",onChange:e=>updateDrijfstang({straightness:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},
+              React.createElement(Field,{label:"Straightness"},React.createElement(ReportSelect,{value:d.straightness||"",onChange:e=>updateDrijfstang({straightness:e.target.value}),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},
                 React.createElement(EnglishOption,{value:""},"— Select —"),
                 React.createElement(EnglishOption,{value:"OK"},"OK"),
                 React.createElement(EnglishOption,{value:"NOT OK"},"NOT OK")
@@ -6407,14 +6420,14 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
                   btn("Download onderdelenlijst (Excel)",()=>exportConnectingRodPartsExcel(activeWerkorder,rodParts,rodCatalogue,rodPartsPhase))
               ),
               !!rodModelOptions.length&&React.createElement(Field,{label:"Motoruitvoering volgens typeplaatje"},
-                React.createElement("select",{value:rodModel||"",disabled:!rodPartsEditable||hasRodParts,style:inputStyle,
+                React.createElement(ReportSelect,{value:rodModel||"",disabled:!rodPartsEditable||hasRodParts,style:inputStyle,
                   onChange:event=>updateComponentData({connectingRodPartsModel:event.target.value,connectingRodPartsCatalogue:""})},
                   React.createElement("option",{value:""},"Kies de volledige uitvoering"),
                   ...rodModelOptions.map(model=>React.createElement("option",{key:model,value:model},model))
                 )
               ),
               rodCatalogueChoices.length>1&&React.createElement(Field,{label:"Gemonteerde drijfstang volgens OEM-nummer"},
-                React.createElement("select",{value:rodCatalogue?.key||"",disabled:!rodPartsEditable||hasRodParts,style:inputStyle,
+                React.createElement(ReportSelect,{value:rodCatalogue?.key||"",disabled:!rodPartsEditable||hasRodParts,style:inputStyle,
                   onChange:event=>updateComponentData({connectingRodPartsCatalogue:event.target.value})},
                   React.createElement("option",{value:""},"Kies de drijfstangvariant"),
                   ...rodCatalogueChoices.map(choice=>React.createElement("option",{key:choice.key,value:choice.key},(choice.variantLabel||choice.parts[0]?.[1]||choice.title)+" · "+choice.book+" fig. "+choice.fig))
@@ -6519,8 +6532,8 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
           React.createElement("b",null,"Nicoverken report template active. "),
           "The header, report details, work description, remarks, status and footer use the standard Nicoverken layout."
         ),
-        React.createElement(CoolingWaterPumpReport,{report:componentRapport,werkorder:activeWerkorder,onChange:updateComponentData}),
-        React.createElement(TurboCombinedReport,{report:componentRapport,werkorder:activeWerkorder,onChange:updateComponentData}),
+        React.createElement(CoolingWaterPumpReport,{key:componentRapport?.id,report:componentRapport,werkorder:activeWerkorder,onChange:updateComponentData}),
+        React.createElement(TurboCombinedReport,{key:componentRapport?.id,report:componentRapport,werkorder:activeWerkorder,onChange:updateComponentData}),
         React.createElement(SpecialComponentReport,{report:componentRapport,onChange:updateComponentData,pumpCount:activeWerkorder.aantal_koppen||6}),
         React.createElement(CamshaftSizeProtocol,{report:componentRapport,onChange:updateComponentData}),
         React.createElement(RockerArmProtocol,{report:componentRapport,onChange:updateComponentData}),
