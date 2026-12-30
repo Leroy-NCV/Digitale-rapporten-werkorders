@@ -4328,7 +4328,7 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
  ];
  const identification=h(React.Fragment,null,
   profileSelector,
-  grid(field("engineDesignation","Actual engine designation"),field("serial","Pump serial no."),field("partNo","Pump part no.")),
+  field("serial","Pump serial no."),
   grid(field("rotation","Direction of rotation",{options:["CW","CCW"]}),field("inspectionDate","Inspection date"),field("inspector","Inspected by")),
   ...(mak25?[]:[  heading("Handleiding en meetmethode"),note(source),...profile.notes.map(v=>note(pumpText(v))),
   note("Only numerical references explicitly stated for this profile are shown. Standard assembly values, part usage limits and maximum allowable clearances are separate references. Recorded results are assessed by the inspector; no automatic approval is applied.")]),
