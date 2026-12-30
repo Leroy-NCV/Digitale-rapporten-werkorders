@@ -1360,12 +1360,12 @@ function suggestedKopMatrix(koppen,phase){
   return out;
 }
 
-function mergeKopMatrix(suggested,existing){
+function mergeKopMatrix(suggested,existing,cleared={}){
   const out=JSON.parse(JSON.stringify(suggested));
   Object.keys(out).forEach(section=>{
     Object.keys(out[section]).forEach(row=>{
       const old=existing&&existing[section]&&existing[section][row]?existing[section][row]:[];
-      out[section][row]=out[section][row].map((v,i)=>old[i]!==undefined&&old[i]!==""?old[i]:v);
+      out[section][row]=out[section][row].map((v,i)=>old[i]!==undefined&&old[i]!==null&&(old[i]!==""||cleared[section+":"+row+":"+i])?old[i]:v);
     });
   });
   return out;
@@ -2643,11 +2643,11 @@ async function exportConnectingRodPartsExcel(werkorder,parts,catalogue,phase){
 }
 
 function makeKopCustomerPhase(koppen,phase,existing){
-  const matrix=mergeKopMatrix(suggestedKopMatrix(koppen,phase),existing&&existing.matrix);
+  const matrix=mergeKopMatrix(suggestedKopMatrix(koppen,phase),existing&&existing.matrix,existing?.clearedCells);
   const sug=suggestedKopTexts(koppen,matrix,phase);
   const keys=["landing","findings","penetrant","landingSurfaces","valves","seats","cwConnection","guides","rotators"];
   const sections={}; keys.forEach(k=>sections[k]=existing?.sections?.[k]??sug[k]??"");
-  return {matrix,actions:Object.assign({dyeCheck:"",pressureTest:"",painted:"",safetyValves:"",sealLips:""},existing&&existing.actions||{}),sections,parts:Array.isArray(existing&&existing.parts)?existing.parts:[],partsText:existing&&existing.partsText||"",photos:existing&&existing.photos&&typeof existing.photos==="object"?existing.photos:{},updatedAt:new Date().toISOString()};
+  return {matrix,...(existing?.clearedCells?{clearedCells:existing.clearedCells}:{}),actions:Object.assign({dyeCheck:"",pressureTest:"",painted:"",safetyValves:"",sealLips:""},existing&&existing.actions||{}),sections,parts:Array.isArray(existing&&existing.parts)?existing.parts:[],partsText:existing&&existing.partsText||"",photos:existing&&existing.photos&&typeof existing.photos==="object"?existing.photos:{},updatedAt:new Date().toISOString()};
 }
 
 function normaliseKopCustomerData(koppen,data,model){
@@ -2677,6 +2677,10 @@ function kopOptions(section,phase){
   return [""];
 }
 
+function kopDisplayOptions(section,phase,current){
+ const choices=kopOptions(section,phase);
+ return current&&!choices.includes(current)?[...choices,current]:choices;
+}
 function KopMatrixTable(props){
   const data=props.data,heads=props.heads,phase=props.phase,onCellChange=props.onCellChange,editable=props.editable!==false;
   const cell={border:"1px solid #7f8790",padding:"4px 3px",fontSize:8,textAlign:"center",overflowWrap:"anywhere"};
@@ -2705,7 +2709,7 @@ function KopMatrixTable(props){
             const value=data&&data.matrix&&data.matrix[section]&&data.matrix[section][row]&&data.matrix[section][row][hi]!==undefined?data.matrix[section][row][hi]:"";
             if(!editable) return React.createElement("td",{key:hi,style:cell},value);
             if(section==="heliCoils") return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:2})},React.createElement("input",{type:"number",min:0,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,textAlign:"center",fontSize:11,padding:5}}));
-            return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:1})},React.createElement("select",{"data-no-translate":section==="rotator"?"true":undefined,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),title:value||"Select result",style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,background:"#fff",fontSize:9,padding:4}},kopOptions(section,phase).map(o=>React.createElement(EnglishOption,{key:o,value:o},o||"—"))));
+            return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:1})},React.createElement("select",{"data-no-translate":section==="rotator"?"true":undefined,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),title:value||"Select result",style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,background:"#fff",fontSize:9,padding:4}},kopDisplayOptions(section,phase,value).map(o=>React.createElement(EnglishOption,{key:o,value:o},o||"—"))));
           })
         ))
       ];
@@ -2856,7 +2860,7 @@ function mergeReportFields(base,mine,remote,path="",resolve=null){
  throw Object.assign(new Error("Dubbele wijziging in "+path+". Kies ‘Verschil bekijken’."),{conflict:true});
 }
 const reportTables=["werkorders","cilinderkop_rapporten","component_rapporten","zuiger_rapporten","drijfstang_rapporten","krukas_rapporten"];
-async function commitReportDraft(d,resolve){
+async function commitReportDraft(d,resolve,onWrite){
  if(!reportTables.includes(d.table)||!/^[-a-f0-9]{36}$/i.test(d.id))throw Error("Ongeldige rapportregel");
  const url=d.table+"?id=eq."+d.id;
  const fields=Object.keys(d.mine);
@@ -2874,7 +2878,10 @@ async function commitReportDraft(d,resolve){
   }
   if(!Object.keys(patch).length)return row;
   const updated=await sb(url+"&nv_revision=eq."+row.nv_revision+"&select=id,nv_revision",{method:"PATCH",body:JSON.stringify(patch)});
-  if(updated?.length===1)return {...row,...patch,nv_revision:updated[0].nv_revision};
+  if(updated?.length===1){
+   onWrite?.(row.nv_revision,updated[0].nv_revision);
+   return {...row,...patch,nv_revision:updated[0].nv_revision};
+  }
  }
  throw Error("Andere tablet is nog bezig. Opnieuw proberen…");
 }
@@ -2975,7 +2982,7 @@ function YanmarComponentConditions({data,headIndex=0,phase="before",onCellChange
    React.createElement("thead",null,React.createElement("tr",{style:{background:"#e6eef3"}},...["Position","Valve condition","Seat condition","Guide condition"].map(h=>React.createElement("th",{key:h,style:td},h)))),
    React.createElement("tbody",null,...["S1","S2","E1","E2"].map(pos=>React.createElement("tr",{key:pos},React.createElement("td",{style:td},pos),...["valves","seats","guides"].map(section=>{
     const value=data?.matrix?.[section]?.[pos]?.[headIndex]??"";
-    return React.createElement("td",{key:section,style:td},readonly?(englishChoice(value)||"—"):React.createElement("select",{"aria-label":pos+" "+section+" condition "+phase,value,onChange:e=>onCellChange(section,pos,headIndex,e.target.value),style:{width:"100%",minWidth:0,boxSizing:"border-box",padding:7,fontSize:12}},...kopOptions(section,phase).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"— Select condition —"))));
+    return React.createElement("td",{key:section,style:td},readonly?(englishChoice(value)||"—"):React.createElement("select",{"aria-label":pos+" "+section+" condition "+phase,value,onChange:e=>onCellChange(section,pos,headIndex,e.target.value),style:{width:"100%",minWidth:0,boxSizing:"border-box",padding:7,fontSize:12}},...kopDisplayOptions(section,phase,value).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"— Select condition —"))));
    }))))
   )
  );
@@ -4860,10 +4867,15 @@ function App() {
    backup();
    queue().schedule(async manual=>{
     const d=snapshot(),sent=record.last;
-    const result=await commitReportDraft(d,manual?chooseReportValue:null);
+    let ownRevision=null;
+    const result=await commitReportDraft(d,manual?chooseReportValue:null,(from,to)=>{
+     // Only skip the next refresh if no other tablet has written since our last read.
+     if(from===record.revision)ownRevision=to;
+    });
     if(result){
-     for(const k of Object.keys(d.mine))if(!reportEqual(result[k],d.mine[k]))setRemoteNotice(true);
-     record.revision=null;
+     const merged=Object.keys(d.mine).some(k=>!reportEqual(result[k],d.mine[k]));
+     if(merged)setRemoteNotice(true);
+     record.revision=merged?null:ownRevision;
     }
     record.base={...record.base,...d.mine};record.raw={...record.raw,...d.mine};
     if(record.after)await record.after();
@@ -5419,7 +5431,7 @@ function App() {
       }
       const filled=fillMissingLinerRemarks(compRows?.[0],seed);
       if(seed?.warning&&!filled?.data?.cylinderLiners?.cylinders?.some(row=>row?.remark))setLoadError(seed.warning);
-      registerRow("component_rapporten",compRows?.[0]);
+      registerRow("component_rapporten",compRows?.[0],filled||compRows?.[0]);
       setComponentRapport(filled||null);
       if(mode==="kantoor"&&opened.status==="goedgekeurd"){
         const seen={...readSeenApprovals(monteurNaam),[opened.id]:approvalMarker(opened)};
@@ -5442,7 +5454,13 @@ function App() {
     setComponentRapport(next);
     if(next?.id) stageReport("component_rapporten",next.id,{template_code:next.template_code||null,markering:next.markering||"",data:next.data||{},onderdelen:next.onderdelen||[],remarks:next.remarks||""});
   }
-  function updateComponentData(patch){ if(!componentRapport)return; saveComponentRapport({...componentRapport,data:{...(componentRapport.data||{}),...patch}}); }
+  function updateComponentData(patch){
+    if(!componentRapport)return;
+    const latest=records.current.get("component_rapporten:"+componentRapport.id)?.last;
+    if(!latest)return;
+    const current={...componentRapport,...latest};
+    saveComponentRapport({...current,data:{...(current.data||{}),...patch}});
+  }
   function addComponentPart(){ if(!componentRapport)return; const parts=[...(componentRapport.onderdelen||[]),{id:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random()),ref:"",partNo:"",description:"",qty:1,status:"",remark:""}]; saveComponentRapport({...componentRapport,onderdelen:parts}); }
   function addOemComponentPart(part){
     if(!componentRapport||!part||(isDrijfstangKlustype(activeWerkorder?.klustype)&&isExcludedConnectingRodPart(part)))return;
@@ -5605,6 +5623,24 @@ function App() {
   }
 
   function updateKopCustomer(next){
+    const previous=records.current.get("werkorders:"+activeWerkorder.id)?.last?.cilinderkop_klantdata;
+    // Keep auto-suggestions for untouched cells and respect deliberate clearing.
+    for(const phase of ["before","after"]){
+     const prior=previous?.[phase],now=next[phase];
+     if(!prior?.matrix||!now?.matrix||prior.matrix===now.matrix)continue;
+     const cleared={...prior.clearedCells};
+     for(const [section,rows] of Object.entries(now.matrix)){
+      for(const [row,values] of Object.entries(rows)){
+       if(!Array.isArray(values))continue;
+       values.forEach((value,i)=>{
+        const key=section+":"+row+":"+i;
+        if(value===""){if(prior.matrix[section]?.[row]?.[i])cleared[key]=true;}
+        else delete cleared[key];
+       });
+      }
+     }
+     if(prior.clearedCells||Object.keys(cleared).length)next={...next,[phase]:{...now,clearedCells:cleared}};
+    }
     if(next.before){
      const partsModel=cylinderHeadPartsType(activeWerkorder.motortype,next.partsCatalogueModel).chosen||activeWerkorder.motortype;
      next={...next,before:syncCylinderInspectionParts(next.before,koppen,partsModel)};
@@ -5612,13 +5648,19 @@ function App() {
     setKopKlantData(next); const patch={cilinderkop_klantdata:next}; if(activeWerkorder.status==="goedgekeurd") patch.status="ter_controle"; stageReport("werkorders",activeWerkorder.id,patch); setActiveWerkorder(p=>({...p,...patch})); }
   function setKopPhase(phase){ updateKopCustomer({...kopKlantData,activePhase:phase,[phase]:makeKopCustomerPhase(koppen,phase,kopKlantData?.[phase])}); }
   function updateKopCustomerCell(section,row,headIndex,value){ const phase=kopKlantData.activePhase||"before"; const p=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]); const arr=[...(p.matrix?.[section]?.[row]||[])]; arr[headIndex]=value; updateKopCustomer({...kopKlantData,[phase]:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}}); }
+  const photoContext=useRef(null);
+  photoContext.current={id:activeWerkorder?.id,view,koppen,updateKopCustomer};
   async function addKopInspectionPhoto(phase,section,file){
     if(!file)return;
     try{
+      const orderId=activeWerkorder.id,headNo=String(koppen[activeKop]?.nummer||"");
       const photo=await compressImage(file);
-      const p=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]);
-      const list=p.photos?.[section]||[];
-      updateKopCustomer({...kopKlantData,[phase]:{...p,photos:{...p.photos,[section]:[...list,{src:photo,caption:"",headNo:String(koppen[activeKop]?.nummer||"")}].slice(-12)}}});
+      const ctx=photoContext.current;
+      if(ctx.id!==orderId||ctx.view!=="werkorder")return;
+      const latest=records.current.get("werkorders:"+orderId)?.last?.cilinderkop_klantdata;
+      if(!latest?.[phase])throw Error("Rapport niet geladen. Voeg de foto opnieuw toe.");
+      const p=latest[phase],list=p.photos?.[section]||[];
+      ctx.updateKopCustomer({...latest,[phase]:{...p,photos:{...p.photos,[section]:[...list,{src:photo,caption:"",headNo}].slice(-12)}}});
     }catch(e){setLoadError(e.message);}
   }
   function editKopInspectionPhoto(phase,section,index,patch){
