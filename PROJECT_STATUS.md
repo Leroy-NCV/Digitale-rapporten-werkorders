@@ -33,3 +33,7 @@ Temperatuurverschil tussen tandwiel en pompas verwijderd uit het profiel en bij 
 
 ## 29 december 2026 – Losse MaK M25-koelwaterpomp
 Pompdrager, 130 Nm en PTO-boutaantallen verwijderd uit het profiel en verborgen voor oude rapportkopieën. Acht meetpunten over. De 60 Nm betreft alleen de tandwielbout volgens p. 43 en PDF p. 90, niet bevestigd voor een moer. Invoer en klantweergave gesimuleerd met oud en nieuw profiel. Geen databasewijziging. Live weergave en PDF nog controleren.
+
+## 30 december 2026 – Automatisch opslaan en keuzes in rapporten
+Gemeld dat gekozen waarden na enige tijd leeg worden. Bij een vertraagde inspectiefoto is overschrijven van een recentere keuze gereproduceerd met proefdata. Foto’s gebruiken nu de laatste rapportversie. Componentwijzigingen bouwen voort op de laatst geregistreerde gegevens. De synchronisatie slaat een herlaadactie na eigen opslag alleen over bij aansluitende revisies zonder samengevoegde afwijkingen. Andere revisies worden nog opgehaald. Cilinderkopmatrix toont eerder opgeslagen afwijkende opties en onthoudt bewust leeggemaakte cellen afzonderlijk van automatische voorstellen.
+Gecontroleerd met syntaxiscontrole en simulaties van snelle BEFORE/AFTER-invoer, verschillende koppen, twee schrijvers, conflict, vertraagde foto en wissen. Supabase alleen geaggregeerd gelezen, geen werkorders gewijzigd. Nog testen op werkplaatstablet na verversen, secondenlang wachten en opnieuw openen. Bij herhaling zonder foto exact veld en fase achterhalen. Geen herstel van eerder verdwenen keuzes vastgesteld.
