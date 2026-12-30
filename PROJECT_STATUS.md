@@ -47,3 +47,6 @@ Invoer en klantweergave Nederlandstalig. Meetpositie, pompidentificatie, motorse
 
 ## 30 december 2026 – MaK M25 koelwaterpomp, plaat B1.05.09.9.6437 AA
 Supabase parts_templates mak_m25_cw_pump aangevuld van negen naar 26 genummerde onderdelen en één complete pomp. Posities 10 en 16 ontbreken op de aangeleverde plaat. Posities 11, 18, 19, 25 en 26 zijn verbruiksartikelen. MaK M25 (MAK25) als alias toegevoegd. Geen bestelaantallen of werkorders gewijzigd. In de app is de catalogus gekoppeld aan het pompprofiel. Originele doorsnede nog niet gekoppeld wegens fout 409 bij ophalen afbeelding. Upload per werkorder beschikbaar. Syntaxis, database-inhoud en gesimuleerde selectie positie 12 gecontroleerd. Test nog de tekening en Excel-export op tablet. Geen aanhaalmoment afgeleid voor de waaiermoer.
+
+## 30 december 2026 – Identificatie koelwaterpompen
+Werkelijke motoraanduiding en artikelnummer pomp zijn uit invoer en klantweergave verwijderd. Serienummer pomp blijft zichtbaar. Geen opgeslagen gegevens gewijzigd. Syntaxis en beide weergaven voor alle 31 profielen gesimuleerd en de gepubliceerde code teruggelezen. Visuele PDF-controle staat nog open.
