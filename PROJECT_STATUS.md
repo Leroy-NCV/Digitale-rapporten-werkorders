@@ -59,3 +59,6 @@ Bevindingen, aanvullende metingen en opmerkingen staan samen in één veld. Best
 
 ## 30 december 2026 – Doorsnede MaK M25
 De onderdelenlijst gebruikt eerst de eigen werkorderafbeelding en daarna de catalogustekening van mak_m25_cw_pump. Syntaxis en voorrang met gesimuleerde afbeeldingen getest. Supabase alleen gelezen. De originele doorsnede is zichtbaar in de chat, maar de bijlage kon niet als bestand worden opgehaald (409). Afbeelding nog toevoegen en na opslag controleren bij de catalogus en de bedoelde werkorder.
+
+## 30 december 2026 – Doorsnede MaK M25 toegevoegd
+De via de app geüploade doorsnede B1.05.09.9.6437 AA staat nu ook in de actieve Supabase-catalogus mak_m25_cw_pump (27 onderdelen). De werkorder bleef ongewijzigd. De cataloguslader accepteert voor deze pomp ook JPEG. Identieke afbeeldingsdata, scriptsyntaxis en formaatcontrole getest. Het vorige open punt is opgelost. Controleer bij de eerstvolgende nieuwe pompwerkorder de weergave zonder eigen upload.
