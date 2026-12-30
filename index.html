@@ -4345,6 +4345,10 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
   }
   return [row];
  });
+ // Include previously saved pump profiles without altering their source snapshots.
+ if(!measurementRows.some(row=>row.key==="axialClearance")){
+  measurementRows.push({key:"axialClearance",label:"Axiale speling",unit:"mm"});
+ }
  const measurements=h(React.Fragment,null,mak25?null:note("All measurements are in mm unless stated otherwise. Enter actual readings before and after repair. Use the convention shown in the selected source; radial and diametral clearances must not be interchanged."),
   table(["Measurement / position",...(mak25?[]:["Source specification"]),"BEFORE","AFTER","Inspector assessment"],measurementRows.map(row=>[
    h("div",null,h("b",null,pumpText(row.label)+" ("+row.unit+")"),h("div",{style:{fontSize:readonly?8:10,marginTop:5}},pumpText(row.convention||""),mak25&&row.standard?h("div",{style:{fontWeight:700}},row.standard):null)),
