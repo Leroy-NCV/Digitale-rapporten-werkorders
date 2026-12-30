@@ -53,3 +53,6 @@ Werkelijke motoraanduiding en artikelnummer pomp zijn uit invoer en klantweergav
 
 ## 30 december 2026 – Axiale speling koelwaterpompen
 In alle CW-rapporten, ook met opgeslagen profielversie, staat Axiale speling (mm) met VOOR, NA en beoordeling. Geen grenswaarde toegevoegd. Syntaxis en beide weergaven voor 31 profielen gecontroleerd met twee verschillende proefwaarden. Geen bestaande werkorders gewijzigd. Controleer nog de PDF-opmaak op de tablet.
+
+## 30 december 2026 – Eén opmerkingenvak bij CW-metingen
+Bevindingen, aanvullende metingen en opmerkingen staan samen in één veld. Bestaande teksten worden met een witregel samengevoegd zolang het nieuwe veld nog niet is bewerkt. Bewust leegmaken blijft leeg. Alle 31 profielen gesimuleerd in invoer en klantweergave, inclusief bestaande teksten en axiale speling. Geen datamigratie. Visuele PDF-controle blijft open.
