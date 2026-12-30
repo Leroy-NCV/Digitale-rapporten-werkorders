@@ -56,3 +56,6 @@ In alle CW-rapporten, ook met opgeslagen profielversie, staat Axiale speling (mm
 
 ## 30 december 2026 – Eén opmerkingenvak bij CW-metingen
 Bevindingen, aanvullende metingen en opmerkingen staan samen in één veld. Bestaande teksten worden met een witregel samengevoegd zolang het nieuwe veld nog niet is bewerkt. Bewust leegmaken blijft leeg. Alle 31 profielen gesimuleerd in invoer en klantweergave, inclusief bestaande teksten en axiale speling. Geen datamigratie. Visuele PDF-controle blijft open.
+
+## 30 december 2026 – Doorsnede MaK M25
+De onderdelenlijst gebruikt eerst de eigen werkorderafbeelding en daarna de catalogustekening van mak_m25_cw_pump. Syntaxis en voorrang met gesimuleerde afbeeldingen getest. Supabase alleen gelezen. De originele doorsnede is zichtbaar in de chat, maar de bijlage kon niet als bestand worden opgehaald (409). Afbeelding nog toevoegen en na opslag controleren bij de catalogus en de bedoelde werkorder.
