@@ -4273,6 +4273,8 @@ function coolingPumpDataPatch(state,profileId,path,value){
  return {...(state||{}),profiles:{...(state?.profiles||{}),[profileId]:next}};
 }
 function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
+ const pumpText=value=>dutchUiText(value).replace(/operation manual/g,"bedieningshandleiding").replace(/manual/gi,"handleiding").replace(/ series$/,"-serie").replace("impeller / ring clearance","speling waaier-ring");
+ const choiceText=v=>({"YES":"Ja","NO":"Nee","N/A":"N.v.t.","CW":"Rechtsom","CCW":"Linksom","Cleaned":"Gereinigd","Repaired":"Gerepareerd","Renewed":"Vernieuwd","Replaced":"Vervangen","No action required":"Geen actie nodig","NOT ASSESSED":"Niet beoordeeld"}[v]||dutchUiText(v));
  const saved=report?.data?.coolingWaterPump||{},latest=React.useRef({state:saved,onChange});latest.current={state:saved,onChange};
  const [photoError,setPhotoError]=React.useState("");
  if(!isCoolingPumpReport(report?.rapport_type||werkorder.klustype))return null;
@@ -4288,8 +4290,8 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
  const style={...inputStyle,width:"100%",minWidth:0,boxSizing:"border-box",fontSize:12,padding:6};
  const input=(path,label,opts={})=>{
   const v=get(path);
-  if(readonly)return h("div",{style:{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:9,fontWeight:400}},v===""?blank:String(v));
-  if(opts.options)return h(ReportSelect,{"aria-label":label,"data-cw-field":path,value:v,onChange:e=>set(path,e.target.value),style},...Array.from(new Set(["",...opts.options,v])).map(x=>h("option",{key:x,value:x},x||blank)));
+  if(readonly)return h("div",{style:{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:9,fontWeight:400}},v===""?blank:opts.options?choiceText(String(v)):String(v));
+  if(opts.options)return h(ReportSelect,{"aria-label":label,"data-cw-field":path,value:v,onChange:e=>set(path,e.target.value),style},...Array.from(new Set(["",...opts.options,v])).map(x=>h("option",{key:x,value:x},choiceText(x)||blank)));
   return h(opts.multiline?"textarea":"input",{"aria-label":label,"data-cw-field":path,value:v,rows:opts.multiline?3:undefined,onChange:e=>set(path,e.target.value),style:{...style,...(opts.multiline?{resize:"vertical"}:{})}});
  };
  const field=(path,label,opts={})=>h("label",{key:path,style:{fontWeight:700,fontSize:readonly?9:12,display:"flex",flexDirection:"column",gap:5,minWidth:0}},label,input(path,label,opts));
@@ -4298,9 +4300,9 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
  const cell={padding:readonly?5:7,border:"1px solid #b8cbd8",fontSize:readonly?9:12,verticalAlign:"top",overflowWrap:"anywhere"};
  const table=(headers,rows)=>h("table",{style:{width:"100%",tableLayout:"fixed",borderCollapse:"collapse",marginBottom:12}},h("thead",null,h("tr",{style:{background:"#e3edf4"}},...headers.map(x=>h("th",{key:x,style:{...cell,textAlign:"left"}},x)))),h("tbody",null,...rows.map((r,i)=>h("tr",{key:i,style:{pageBreakInside:"avoid",background:i%2?"#f3f7fa":"#fff"}},...r.map((x,j)=>h("td",{key:j,style:cell},x))))));
  const heading=text=>h("h3",{style:{fontSize:readonly?12:15,color:"#145891",borderBottom:"1px solid #b8cbd8",paddingBottom:5}},text);
- const profileSelector=readonly?null:h("label",{style:{display:"block",fontWeight:700,fontSize:13}},"Pump type / manual variant",h(ReportSelect,{"aria-label":"Pump type / manual variant",value:profile?.id||saved.selectedProfileId||"",onChange:e=>selectProfile(e.target.value),style:{...style,marginTop:6}},h("option",{value:""},"Select the exact type and manual variant..."),...profiles.map(p=>h("option",{key:p.id,value:p.id},p.label))));
+ const profileSelector=readonly?null:h("label",{style:{display:"block",fontWeight:700,fontSize:13}},"Pomptype / uitvoering",h(ReportSelect,{"aria-label":"Pomptype / uitvoering",value:profile?.id||saved.selectedProfileId||"",onChange:e=>selectProfile(e.target.value),style:{...style,marginTop:6}},h("option",{value:""},"Kies het pomptype en de uitvoering…"),...profiles.map(p=>h("option",{key:p.id,value:p.id},pumpText(p.label)))));
  if(!profile)return h("div",null,profileSelector,h("p",{role:readonly?"alert":undefined},"Select the exact pump type before entering measurements or exporting."));
- const source=profile.source.file+" | PDF pages "+profile.source.pages.join(", ");
+ const source=profile.source.file+" | PDF-pagina’s "+profile.source.pages.join(", ");
  const conditions=["OK","NOT OK"];
  const workOptions=["Cleaned","Repaired","Renewed","Replaced","No action required"];
  const checks=[
@@ -4308,31 +4310,42 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
   ["shaft","Shaft bearing and sealing surfaces","Workshop visual inspection of bearing and sealing surfaces."],
   ["mechanicalSeal","Mechanical seal","Inspect; renew if necessary. Protect the sealing faces from damage and dirt."],
   ["oilSeal","Oil seal / lip direction","Inspect; renew if necessary. Check correct lip direction and protect the lip during assembly."],
-  ["bearings","Ball bearings",profile.bearingInterval?"Manual replacement interval: "+profile.bearingInterval:"Follow the applicable bearing replacement interval; not confirmed in supplied source."],
+  ["bearings","Ball bearings",profile.bearingInterval?"Vervangingsinterval volgens handleiding: "+profile.bearingInterval.replace("operating hours","bedrijfsuren"):"Follow the applicable bearing replacement interval; not confirmed in supplied source."],
   ["washer","Locking / wavy washer",profile.renewWasher?"Renew the washer every time the pump is disassembled.":"Check the applicable manual requirement for washers."],
   ["orings","O-rings / gaskets","Record which seals and gaskets were renewed."],
   ["rotation","Rotation / assembly check","Record the free-rotation check and correct assembly of parts."]
  ];
  const identification=h(React.Fragment,null,
-  profileSelector,field("engineDesignation","Actual engine designation"),grid(field("pumpNo","Pump no. / identification"),field("serial","Pump serial no."),field("partNo","Pump part no.")),
-  grid(field("engineSerial","Engine serial no."),field("circuit","Pump circuit",{options:["HT freshwater","LT freshwater","Seawater","Other — specify in remarks"]}),field("rotation","Direction of rotation",{options:["CW","CCW"]})),
-  grid(field("inspectionDate","Inspection date"),field("inspector","Inspected by"),field("hours","Operating hours")),
-  ...(mak25?[]:[  heading("Applicable manual / measurement convention"),note(source),...profile.notes.map(note),
+  profileSelector,
+  grid(field("engineDesignation","Actual engine designation"),field("serial","Pump serial no."),field("partNo","Pump part no.")),
+  grid(field("rotation","Direction of rotation",{options:["CW","CCW"]}),field("inspectionDate","Inspection date"),field("inspector","Inspected by")),
+  ...(mak25?[]:[  heading("Handleiding en meetmethode"),note(source),...profile.notes.map(v=>note(pumpText(v))),
   note("Only numerical references explicitly stated for this profile are shown. Standard assembly values, part usage limits and maximum allowable clearances are separate references. Recorded results are assessed by the inspector; no automatic approval is applied.")]),
-  field("specification",mak25?"Measurement position":"Additional specification / measurement position",{multiline:true}),
-  profile.diagram&&window.COOLING_WATER_PUMP_IMAGES?.[profile.diagram]?h("figure",{style:{margin:"12px 0"}},h("img",{src:window.COOLING_WATER_PUMP_IMAGES[profile.diagram],alt:"Original source excerpt — "+profile.label,style:{display:"block",maxWidth:"100%",width:"100%",height:"auto",maxHeight:readonly?"95mm":350,objectFit:"contain"}}),h("figcaption",{style:{fontSize:8}},source)):null);
+  profile.diagram&&window.COOLING_WATER_PUMP_IMAGES?.[profile.diagram]?h("figure",{style:{margin:"12px 0"}},h("img",{src:window.COOLING_WATER_PUMP_IMAGES[profile.diagram],alt:"Originele afbeelding – "+profile.label,style:{display:"block",maxWidth:"100%",width:"100%",height:"auto",maxHeight:readonly?"95mm":350,objectFit:"contain"}}),h("figcaption",{style:{fontSize:8}},source)):null);
+ // Preserve the first reading and both phases on orders with a saved profile.
+ const measurementRows=profile.rows.flatMap(row=>{
+  if(mak25&&["gearTemperatureDifference","carrierTorque","contactPattern","gearBacklash","gearScrewTorque"].includes(row.key))return [];
+  if(row.key==="impellerDiameter"&&row.label==="Impeller hub outside diameter"){
+   // Hub limits and readings do not apply to the impeller outside diameter.
+   return [1,2].map(point=>({key:"impellerOuterDiameter"+point,label:"Buitendiameter waaier – meetpunt "+point,unit:"mm"}));
+  }
+  if(row.key==="housingDiameter"&&["Housing / ring bore diameter","Housing bore diameter"].includes(row.label)){
+   return [1,2].map(point=>({...row,key:point===1?row.key:"housingDiameter2",label:"Binnendiameter pomphuis – meetpunt "+point,convention:""}));
+  }
+  return [row];
+ });
  const measurements=h(React.Fragment,null,mak25?null:note("All measurements are in mm unless stated otherwise. Enter actual readings before and after repair. Use the convention shown in the selected source; radial and diametral clearances must not be interchanged."),
-  table(["Measurement / position",...(mak25?[]:["Source specification"]),"BEFORE","AFTER","Inspector assessment"],profile.rows.filter(row=>!mak25||!["gearTemperatureDifference","carrierTorque"].includes(row.key)).map(row=>[
-   h("div",null,h("b",null,row.label+" ("+row.unit+")"),h("div",{style:{fontSize:readonly?8:10,marginTop:5}},row.convention||"",mak25&&row.standard?h("div",{style:{fontWeight:700}},row.standard):null)),
-   ...(mak25?[]:[h("div",null,row.standard?h("div",null,row.standard):!readonly&&h("div",null,"Standard value not specified in supplied source."),row.limit?h("div",{style:{marginTop:6,fontWeight:700}},row.limit):!readonly&&h("div",{style:{marginTop:6}},"Maximum / wear limit unknown"))]),
+  table(["Measurement / position",...(mak25?[]:["Source specification"]),"BEFORE","AFTER","Inspector assessment"],measurementRows.map(row=>[
+   h("div",null,h("b",null,pumpText(row.label)+" ("+row.unit+")"),h("div",{style:{fontSize:readonly?8:10,marginTop:5}},pumpText(row.convention||""),mak25&&row.standard?h("div",{style:{fontWeight:700}},row.standard):null)),
+   ...(mak25?[]:[h("div",null,row.standard?h("div",null,pumpText(row.standard)):null,row.limit?h("div",{style:{marginTop:6,fontWeight:700}},pumpText(row.limit)):null)]),
    input("measurements."+row.key+".before",row.label+" — BEFORE"),input("measurements."+row.key+".after",row.label+" — AFTER"),input("measurements."+row.key+".assessment",row.label+" — assessment",{options:["WITHIN APPLICABLE LIMIT","EXCEEDING APPLICABLE LIMIT","NOT ASSESSED","N.A."]})
   ])),field("measurementRemarks","Measurement findings / deviations",{multiline:true}),
-  field("additionalMeasurements",mak25?"Additional measurements":"Additional measurements with position, unit and applicable specification",{multiline:true}));
+  field("additionalMeasurements",mak25?"Aanvullende metingen":"Additional measurements with position, unit and applicable specification",{multiline:true}));
  const assemblyRows=[["All components tightened to the specified torque in accordance with applicable specifications.",input("assemblyTorque.confirmation","Assembly torque confirmation",{options:["YES","NO"]}),input("assemblyTorque.reference",mak25?"Remarks":"Specification / reference",{multiline:true})]];
- const inspection=h(React.Fragment,null,table(["Inspection / assembly point",...(mak25?[]:["Manual reference / workshop check"]),"Condition","Work performed"],checks.map(([key,label,spec])=>[label,...(mak25?[]:[spec]),input("checks."+key+".condition",label+" — condition",{options:conditions}),input("checks."+key+".notes",label+" — work performed",{options:workOptions})])),heading("Assembly tightening record"),table(["Assembly check","Confirmation",mak25?"Remarks":"Specification / reference"],assemblyRows));
+ const inspection=h(React.Fragment,null,table(["Inspection / assembly point",...(mak25?[]:["Voorschrift / werkplaatscontrole"]),"Conditie","Work performed"],checks.map(([key,label,spec])=>[label,...(mak25?[]:[spec]),input("checks."+key+".condition",label+" — condition",{options:conditions}),input("checks."+key+".notes",label+" — work performed",{options:workOptions})])),heading("Assembly tightening record"),table(["Assembly check","Confirmation",mak25?"Remarks":"Specification / reference"],assemblyRows));
  const completion=h(React.Fragment,null,
   field("workPerformed","Work performed / replaced parts",{multiline:true}),field("recommendations","Final remarks / recommendations",{multiline:true}),
-  report?.remarks?note("Existing component remarks: "+report.remarks):null,werkorder.werkbeschrijving?note("Work order scope: "+werkorder.werkbeschrijving):null,werkorder.monteur_opmerking?note("Technician remarks: "+werkorder.monteur_opmerking):null);
+  report?.remarks?note("Bestaande opmerkingen: "+report.remarks):null,werkorder.werkbeschrijving?note("Werkbeschrijving: "+werkorder.werkbeschrijving):null,werkorder.monteur_opmerking?note("Opmerkingen monteur: "+werkorder.monteur_opmerking):null);
  const photos=Array.isArray(d.photos)?d.photos:[];
  const photoEditor=readonly?null:h("div",null,
   h("label",{style:{display:"inline-block",fontSize:12,padding:8,border:"1px solid #a8bdcc",cursor:"pointer"}},"+ Add photos",h("input",{type:"file",accept:"image/*",multiple:true,style:{display:"none"},onChange:async e=>{
@@ -4340,18 +4353,18 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
    try{setPhotoError("");const added=await Promise.all(files.map(async file=>({image:await compressImage(file,1200,.8),caption:""})));const prior=latest.current.state.profiles?.[id]?.photos||[];set("photos",[...prior,...added],id);}
    catch(error){setPhotoError(error.message||"Could not add the photo.");}
   }})),photoError?h("p",{role:"alert",style:{color:"#a22522"}},photoError):null,
-  ...photos.map((photo,i)=>h("div",{key:i,style:{border:"1px solid #bdcdd8",padding:10,marginTop:8}},h("img",{src:photo.image,alt:"Cooling water pump photo "+(i+1),style:{maxWidth:"100%",maxHeight:220}}),field("photos."+i+".caption","Photo caption "+(i+1)),h("button",{type:"button",onClick:()=>set("photos",photos.filter((_,j)=>i!==j))},"Remove photo"))));
- const pages=[[mak25?"Identification":"Identification & source",identification],["Measurement record — BEFORE / AFTER",measurements],["Inspection & assembly record",inspection],["Work performed, parts & remarks",h(React.Fragment,null,completion,photoEditor)]];
+  ...photos.map((photo,i)=>h("div",{key:i,style:{border:"1px solid #bdcdd8",padding:10,marginTop:8}},h("img",{src:photo.image,alt:"Foto koelwaterpomp "+(i+1),style:{maxWidth:"100%",maxHeight:220}}),field("photos."+i+".caption","Fotobijschrift "+(i+1)),h("button",{type:"button",onClick:()=>set("photos",photos.filter((_,j)=>i!==j))},"Remove photo"))));
+ const pages=[[mak25?"Identificatie":"Identification & source",identification],["Meetrapport – VOOR / NA",measurements],["Inspection & assembly record",inspection],["Work performed, parts & remarks",h(React.Fragment,null,completion,photoEditor)]];
  const parts=Array.isArray(report?.onderdelen)?report.onderdelen:[];
  if(readonly){
-  for(let i=0;i<parts.length;i+=12)pages.push(["Parts record",table(["Ref.","Part no.","Description","Qty","Status","Remark"],parts.slice(i,i+12).map(p=>[p.ref||blank,p.partNo||blank,p.description||blank,p.qty??blank,englishChoice(p.status)||blank,p.remark||blank]))]);
-  for(let i=0;i<photos.length;i+=2)pages.push(["Photographs & findings",h("div",null,...photos.slice(i,i+2).map((photo,j)=>h("figure",{key:j,style:{margin:"0 0 15px",pageBreakInside:"avoid"}},h("img",{src:photo.image,alt:"Cooling water pump photo "+(i+j+1),style:{display:"block",maxWidth:"100%",maxHeight:"100mm",objectFit:"contain",margin:"0 auto"}}),h("figcaption",{style:{fontSize:10,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}},(i+j+1)+". "+(photo.caption||"Cooling water pump")))))]);
+  for(let i=0;i<parts.length;i+=12)pages.push(["Onderdelenlijst",table(["Ref.","Part no.","Description","Qty","Status","Remark"],parts.slice(i,i+12).map(p=>[p.ref||blank,p.partNo||blank,p.description||blank,p.qty??blank,englishChoice(p.status)||blank,p.remark||blank]))]);
+  for(let i=0;i<photos.length;i+=2)pages.push(["Photographs & findings",h("div",null,...photos.slice(i,i+2).map((photo,j)=>h("figure",{key:j,style:{margin:"0 0 15px",pageBreakInside:"avoid"}},h("img",{src:photo.image,alt:"Foto koelwaterpomp "+(i+j+1),style:{display:"block",maxWidth:"100%",maxHeight:"100mm",objectFit:"contain",margin:"0 auto"}}),h("figcaption",{style:{fontSize:10,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}},(i+j+1)+". "+(photo.caption||"Koelwaterpomp")))))]);
  }
- return h("div",{id:readonly?"generic-klantrapport":undefined,className:"cooling-pump-report","data-cooling-profile":profile.id,...(readonly?{lang:"en",translate:"no","data-report-language":"en"}:{}),style:readonly?{width:"190mm",fontFamily:"Arial, sans-serif",background:"#fff",color:"#142d40"}:{}},...pages.map(([title,content],i)=>h("section",{key:i,className:readonly?"cooling-pump-report-page":"cooling-pump-entry-section",style:readonly?{width:"190mm",minHeight:"270mm",padding:"5mm",boxSizing:"border-box",display:"flex",flexDirection:"column",background:"#fff",marginBottom:12,pageBreakBefore:i?"always":"auto",fontSize:9,lineHeight:1.35}:{padding:14,marginTop:16,border:"1px solid #b8cbd8",borderRadius:6}},
-  readonly?h(React.Fragment,null,h("img",{src:NICOVERKEN_HEADER_IMAGE,alt:"Nicoverken Engine Repair",style:{width:"100%",height:"auto",marginBottom:8}}),i===0&&woodenCrateAnswer(werkorder),h("h1",{style:{fontSize:15,textAlign:"center",color:"#145891",margin:"8px 0"}},"COOLING WATER PUMP MEASUREMENT REPORT"),note(profile.label),table(["Vessel / Customer","Order no.","Pump no. / Serial no."],[[werkorder.werkopdracht?.schip_klant||blank,werkorder.werkopdracht?.order_nummer||blank,[d.pumpNo,d.serial].filter(Boolean).join(" / ")||blank]])):null,
-  h("h2",{style:{fontSize:readonly?12:16,color:"#145891",margin:"10px 0"}},(i+1)+". "+title),content,
-  readonly?h("footer",{style:{marginTop:"auto",paddingTop:10,borderTop:"1px solid #a8bdcc",fontSize:7}},"Nicoverken Engine Repair | "+profile.label+" | Page "+(i+1)+" / "+pages.length,!mak25&&h("div",null,"Source: "+source)):null
- )));
+ return h(UiReportLanguage.Provider,{value:"nl"},h("div",{id:readonly?"generic-klantrapport":undefined,className:"cooling-pump-report","data-cooling-profile":profile.id,...(readonly?{lang:"nl",translate:"no","data-report-language":"nl"}:{}),style:readonly?{width:"190mm",fontFamily:"Arial, sans-serif",background:"#fff",color:"#142d40"}:{}},...pages.map(([title,content],i)=>h("section",{key:i,className:readonly?"cooling-pump-report-page":"cooling-pump-entry-section",style:readonly?{width:"190mm",minHeight:"270mm",padding:"5mm",boxSizing:"border-box",display:"flex",flexDirection:"column",background:"#fff",marginBottom:12,pageBreakBefore:i?"always":"auto",fontSize:9,lineHeight:1.35}:{padding:14,marginTop:16,border:"1px solid #b8cbd8",borderRadius:6}},
+  readonly?h(React.Fragment,null,h("img",{src:NICOVERKEN_HEADER_IMAGE,alt:"Nicoverken Engine Repair",style:{width:"100%",height:"auto",marginBottom:8}}),i===0&&CRATE_OPTIONS.includes(werkorder.wooden_crate_ok)&&h("div",null,"Is de houten kist nog in goede staat? ",choiceText(werkorder.wooden_crate_ok)),h("h1",{style:{fontSize:15,textAlign:"center",color:"#145891",margin:"8px 0"}},"MEETRAPPORT KOELWATERPOMP"),note(pumpText(profile.label)),table(["Schip / klant","Ordernummer","Pump serial no."],[[werkorder.werkopdracht?.schip_klant||blank,werkorder.werkopdracht?.order_nummer||blank,d.serial||blank]])):null,
+  h("h2",{style:{fontSize:readonly?12:16,color:"#145891",margin:"10px 0"}},(i+1)+". "+dutchUiText(title)),content,
+  readonly?h("footer",{style:{marginTop:"auto",paddingTop:10,borderTop:"1px solid #a8bdcc",fontSize:7}},"Nicoverken Engine Repair | "+pumpText(profile.label)+" | Pagina "+(i+1)+" / "+pages.length,!mak25&&h("div",null,"Bron: "+source)):null
+ ))));
 }
 
 function CustomerGenericReport({ werkorder, label, componentRapport }) {
