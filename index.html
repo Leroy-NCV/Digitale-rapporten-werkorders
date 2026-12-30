@@ -4300,7 +4300,9 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
  const selectProfile=id=>{if(!readonly)publish(rememberSource({...latest.current.state,selectedProfileId:id},id));};
  const style={...inputStyle,width:"100%",minWidth:0,boxSizing:"border-box",fontSize:12,padding:6};
  const input=(path,label,opts={})=>{
-  const v=get(path);
+  const v=path==="measurementNotes"&&d.measurementNotes==null
+   ?[d.measurementRemarks,d.additionalMeasurements].filter(v=>v!=null&&v!=="").join("\n\n")
+   :get(path);
   if(readonly)return h("div",{style:{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:9,fontWeight:400}},v===""?blank:opts.options?choiceText(String(v)):String(v));
   if(opts.options)return h(ReportSelect,{"aria-label":label,"data-cw-field":path,value:v,onChange:e=>set(path,e.target.value),style},...Array.from(new Set(["",...opts.options,v])).map(x=>h("option",{key:x,value:x},choiceText(x)||blank)));
   return h(opts.multiline?"textarea":"input",{"aria-label":label,"data-cw-field":path,value:v,rows:opts.multiline?3:undefined,onChange:e=>set(path,e.target.value),style:{...style,...(opts.multiline?{resize:"vertical"}:{})}});
@@ -4354,8 +4356,7 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
    h("div",null,h("b",null,pumpText(row.label)+" ("+row.unit+")"),h("div",{style:{fontSize:readonly?8:10,marginTop:5}},pumpText(row.convention||""),mak25&&row.standard?h("div",{style:{fontWeight:700}},row.standard):null)),
    ...(mak25?[]:[h("div",null,row.standard?h("div",null,pumpText(row.standard)):null,row.limit?h("div",{style:{marginTop:6,fontWeight:700}},pumpText(row.limit)):null)]),
    input("measurements."+row.key+".before",row.label+" — BEFORE"),input("measurements."+row.key+".after",row.label+" — AFTER"),input("measurements."+row.key+".assessment",row.label+" — assessment",{options:["WITHIN APPLICABLE LIMIT","EXCEEDING APPLICABLE LIMIT","NOT ASSESSED","N.A."]})
-  ])),field("measurementRemarks","Measurement findings / deviations",{multiline:true}),
-  field("additionalMeasurements",mak25?"Aanvullende metingen":"Additional measurements with position, unit and applicable specification",{multiline:true}));
+  ])),field("measurementNotes","Bevindingen, aanvullende metingen en opmerkingen",{multiline:true}));
  const assemblyRows=[["All components tightened to the specified torque in accordance with applicable specifications.",input("assemblyTorque.confirmation","Assembly torque confirmation",{options:["YES","NO"]}),input("assemblyTorque.reference",mak25?"Remarks":"Specification / reference",{multiline:true})]];
  const inspection=h(React.Fragment,null,table(["Inspection / assembly point",...(mak25?[]:["Voorschrift / werkplaatscontrole"]),"Conditie","Work performed"],checks.map(([key,label,spec])=>[label,...(mak25?[]:[spec]),input("checks."+key+".condition",label+" — condition",{options:conditions}),input("checks."+key+".notes",label+" — work performed",{options:workOptions})])),heading("Assembly tightening record"),table(["Assembly check","Confirmation",mak25?"Remarks":"Specification / reference"],assemblyRows));
  const completion=h(React.Fragment,null,
