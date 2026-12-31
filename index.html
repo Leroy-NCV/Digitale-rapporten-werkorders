@@ -5422,6 +5422,7 @@ function App() {
   }
 
   async function openWerkorder(wo,werkopdrachtInfo){
+    const selectedRodId=activeWerkorder?.id===wo.id?drijfstangRapporten[activeDrijfstang]?.id:null;
     try{await flushPendingReportSaves()}catch(e){reportFailure(e);return}
     editSerial.current++;
     setLoadError(""); setKoppen([]); setZuigerRapporten([]); setDrijfstangRapporten([]); setActiveDrijfstang(0); setKrukasRapport(null); setComponentRapport(null); setWerkorderTab("rapport"); setIllustrationZoom(false); setActiveZuiger(0); setShowZuigerKlantRapport(!!wo.archived_at); setShowGenericKlantRapport(!!wo.archived_at); setKopView(wo.archived_at?"preview":"intern");
@@ -5472,7 +5473,9 @@ function App() {
         const t=drijfstangTemplates.find(x=>x.code===wo.rapport_template_code); const positions=t?.positions||["AA","BB","CC","DD","EE","FF","GG"]; const fase=wo.klustype==="connecting_rod_after"?"after":"before";
         let rows=await sb(`drijfstang_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         if(!rows||!rows.length){const count=Number(wo.aantal_koppen)||1;const identifiers=await afterIdentifiers(werkopdrachtInfo,wo.klustype);if(identifiers.warning)setLoadError(identifiers.warning);const reports=Array.from({length:count},(_,i)=>{const d=makeDrijfstangRapport(i+1,fase,positions);return {werkorder_id:wo.id,nummer:d.nummer,markering:"",fase,metingen:d.metingen,serration_condition:"",cracks:"",new_bolts:"",straightness:"",remarks:"",...identifiers.marks?.[i+1]};});rows=await sb("drijfstang_rapporten",{method:"POST",body:JSON.stringify(reports)});}
-        setDrijfstangRapporten((rows||[]).map(r=>registerRow("drijfstang_rapporten",r,normaliseDrijfstang(r,positions))));
+        const rods=(rows||[]).map(r=>registerRow("drijfstang_rapporten",r,normaliseDrijfstang(r,positions)));
+        setDrijfstangRapporten(rods);
+        if(selectedRodId)setActiveDrijfstang(Math.max(0,rods.findIndex(r=>r.id===selectedRodId)));
       }else if(isKrukasKlustype(wo.klustype)){
         const fase=wo.klustype==="krukas_na"?"after":wo.klustype==="krukas_voor"?"before":"inspection";
         let rows=await sb(`krukas_rapporten?werkorder_id=eq.${wo.id}&select=*&limit=1`);
