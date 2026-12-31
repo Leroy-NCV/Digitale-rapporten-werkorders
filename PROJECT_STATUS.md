@@ -68,3 +68,6 @@ Invoer en afdruk delen één tabel met Big End AA–EE en Small End FF–GG. Met
 
 ## 31 december 2026 – Live controle automatisch opslaan drijfstangen
 In een open VOOR-rapport op een lege drijfstang zijn via de app beide metingen bij AA en FF tijdelijk ingevuld. Alle vier waarden afzonderlijk bevestigd in Supabase en na Vernieuwen en opnieuw kiezen van de drijfstang in de app. Testwaarden via de app gewist en alle meetvelden in Supabase leeg bevestigd. Lege velden voor de tweede reeks en de bijgewerkte revisie blijven opgeslagen. Geen codewijziging. Vernieuwen selecteert weer drijfstang 1. Afdrukcontrole blijft open.
+
+## 31 december 2026 – Selectie drijfstang bij Vernieuwen
+Bij opnieuw laden van dezelfde werkorder herstelt de app de selectie op rapport-ID. Bij een andere order of ontbrekend rapport kiest de app de eerste drijfstang. Syntaxis en selectie bij gelijke en gewijzigde volgorde, ontbrekend rapport en andere order getest. Publicatie geslaagd. Live in VOOR bleef Rod 6 na Vernieuwen geselecteerd. Geen meetgegevens aangepast. Afdrukcontrole blijft open.
