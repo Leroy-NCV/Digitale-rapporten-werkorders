@@ -65,3 +65,6 @@ De via de app geüploade doorsnede B1.05.09.9.6437 AA staat nu ook in de actieve
 
 ## 30 december 2026 – Dubbele drijfstangmetingen
 Invoer en afdruk delen één tabel met Big End AA–EE en Small End FF–GG. Meting 1 gebruikt de bestaande velden, meting 2 gebruikt bigEnd2 en smallEnd2 in metingen.positions. Extra oude waarden blijven herkenbaar met een ster. Ovaliteit per reeks apart, aandacht bij overschrijding Big End in een van beide. Geen databasewijzigingen uitgevoerd. Syntaxis, 14 invoervakken, JSON-herladen, afdrukwaarden, extra historische waarde en afzonderlijke berekeningen lokaal gesimuleerd. Volgende controle bij gebruik is automatisch opslaan en afdrukken in de live app.
+
+## 31 december 2026 – Live controle automatisch opslaan drijfstangen
+In een open VOOR-rapport op een lege drijfstang zijn via de app beide metingen bij AA en FF tijdelijk ingevuld. Alle vier waarden afzonderlijk bevestigd in Supabase en na Vernieuwen en opnieuw kiezen van de drijfstang in de app. Testwaarden via de app gewist en alle meetvelden in Supabase leeg bevestigd. Lege velden voor de tweede reeks en de bijgewerkte revisie blijven opgeslagen. Geen codewijziging. Vernieuwen selecteert weer drijfstang 1. Afdrukcontrole blijft open.
