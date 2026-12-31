@@ -74,3 +74,6 @@ Bij opnieuw laden van dezelfde werkorder herstelt de app de selectie op rapport-
 
 ## 31 december 2026 – Selectie behouden bij Vernieuwen
 Cilinderkoppen, zuigers en drijfstangen gebruiken dezelfde selectie op rapport-ID. Bij ontbrekend onderdeel of andere order start de selectie bij het eerste onderdeel. Bij vernieuwen blijven ook de kopfase en de rapportweergave behouden zolang de archiefstatus gelijk blijft. Syntaxis en selectie bij gewijzigde volgorde, ontbrekend onderdeel en orderwissel getest. Publicatie geslaagd. Live gecontroleerd dat zuiger 6 en cilinderkop 5 met AFTER geselecteerd blijven. Geen meetwaarden aangepast. Andere rapportweergaven niet afzonderlijk live getest. Afdrukcontrole drijfstangen blijft open.
+
+## 31 december 2026 – Live controle overige rapporten
+Vernieuwen getest in tien open werkorders. Eindrapport bleef zichtbaar bij cilindervoeringen VOOR en NA, koelwaterpompen MaK en Yanmar, regulateur, luchtkoeler, smeeroliepomp, nokkenas VOOR en cilinderblok. Bij krukas VOOR alleen technische invoer gecontroleerd, MAIN JOURNALS opnieuw geladen. De app heeft bij eerste opening van de regulateur automatisch het lege basisrapport aangemaakt, in Supabase bevestigd. Geen meetwaarden ingevoerd of rapporten ingediend. Geen codewijziging. Varianten zonder open werkorder bij beschikbaarheid controleren. Afdrukcontrole drijfstangen blijft open.
