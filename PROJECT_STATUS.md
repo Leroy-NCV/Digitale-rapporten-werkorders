@@ -77,3 +77,6 @@ Cilinderkoppen, zuigers en drijfstangen gebruiken dezelfde selectie op rapport-I
 
 ## 31 december 2026 – Live controle overige rapporten
 Vernieuwen getest in tien open werkorders. Eindrapport bleef zichtbaar bij cilindervoeringen VOOR en NA, koelwaterpompen MaK en Yanmar, regulateur, luchtkoeler, smeeroliepomp, nokkenas VOOR en cilinderblok. Bij krukas VOOR alleen technische invoer gecontroleerd, MAIN JOURNALS opnieuw geladen. De app heeft bij eerste opening van de regulateur automatisch het lege basisrapport aangemaakt, in Supabase bevestigd. Geen meetwaarden ingevoerd of rapporten ingediend. Geen codewijziging. Varianten zonder open werkorder bij beschikbaarheid controleren. Afdrukcontrole drijfstangen blijft open.
+
+## 31 december 2026 – Onderdelenlijst cilinderkoppen bij BEFORE
+De catalogus stond binnen het AFTER-blok. Bij BEFORE zijn de inspectievoorstellen en de onderdelenlijst nu toegankelijk voor benodigde aantallen. AFTER behoudt de werkelijk vervangen aantallen. Geen automatische overname, geen databasewijzigingen. Scriptsyntaxis, beide weergaven en gescheiden wijzigingen getest met proefgegevens. Controleer bij gebruik de beschikbare catalogus per motoruitvoering. Afdrukcontrole drijfstangen blijft open.
