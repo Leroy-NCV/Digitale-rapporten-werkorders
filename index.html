@@ -6674,7 +6674,7 @@ technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,co
  React.createElement("h2",{style:{fontSize:15}},"Inspection Matrix — BEFORE"),
  React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"before",kopKlantData.before),heads:koppen,phase:"before",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"before",kopKlantData.before);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,before:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))
  ),activePage===3&&React.createElement(React.Fragment,null,React.createElement("h2",{style:{fontSize:15}},"Assembly & Testing"),isMakM25&&sourceMeasurementFields("after"),detailedMeasurementFields("after"),!isMakM25&&sourceMeasurementFields("after"),React.createElement(ChecklistTable,{rows:kop.assembly,onChange:(i,v)=>updateRow("assembly",i,v)}),yanmarConditionEditor("after"),
-React.createElement("div",{style:{overflowX:"auto",marginTop:20}},React.createElement("h3",null,"AFTER — Completed Work Matrix"),React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"after",kopKlantData.after),heads:koppen,phase:"after",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"after",kopKlantData.after);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,after:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}}))),
+React.createElement("div",{style:{overflowX:"auto",marginTop:20}},React.createElement("h3",null,"AFTER — Completed Work Matrix"),React.createElement("div",{style:{width:"100%",minWidth:0,maxWidth:"100%"}},React.createElement(KopMatrixTable,{data:makeKopCustomerPhase(koppen,"after",kopKlantData.after),heads:koppen,phase:"after",editable:true,onCellChange:(section,row,headIndex,value)=>{const p=makeKopCustomerPhase(koppen,"after",kopKlantData.after);const arr=[...(p.matrix?.[section]?.[row]||[])];arr[headIndex]=value;updateKopCustomer({...kopKlantData,after:{...p,matrix:{...p.matrix,[section]:{...p.matrix[section],[row]:arr}}}});}})))),
  activePage!==3&&React.createElement(CylinderInspectionPartSuggestions,{parts:kopKlantData.before?.parts,model:cylinderHeadPartsType(activeWerkorder.motortype,kopKlantData.partsCatalogueModel,partsTemplates).chosen||activeWerkorder.motortype}),
  React.createElement(CylinderHeadPartsCatalogue,{
   templates:partsTemplates,
@@ -6683,16 +6683,16 @@ React.createElement("div",{style:{overflowX:"auto",marginTop:20}},React.createEl
   selectedVariant:kopKlantData.partsCatalogueVariant,
   onVariantSelect:(mode==="monteur"&&!["open","teruggestuurd"].includes(activeWerkorder.status))?undefined:partsCatalogueVariant=>updateKopCustomer({...kopKlantData,partsCatalogueVariant}),
   onSelect:(mode==="monteur"&&!["open","teruggestuurd"].includes(activeWerkorder.status))?undefined:partsCatalogueModel=>updateKopCustomer({...kopKlantData,partsCatalogueModel,partsCatalogueVariant:""}),
-  key:activePage===3?"after":"before",
-  phase:activePage===3?"after":"before",
-  parts:kopKlantData[activePage===3?"after":"before"]?.parts,
+  key:partsPhase,
+  phase:partsPhase,
+  parts:kopKlantData[partsPhase]?.parts,
   onChange:(mode==="monteur"&&!["open","teruggestuurd"].includes(activeWerkorder.status))?undefined:parts=>{
-   const phase=activePage===3?"after":"before";
+   const phase=partsPhase;
    const phaseData=makeKopCustomerPhase(koppen,phase,kopKlantData[phase]);
    updateKopCustomer({...kopKlantData,[phase]:{...phaseData,parts}});
   }
  }),
- React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr",gap:14,marginTop:18}},React.createElement(Field,{label:"Additional information"},React.createElement("textarea",{rows:3,value:kop.aanvullendeInfo,onChange:e=>updateKop(activeKop,{aanvullendeInfo:e.target.value}),style:{...inputStyle,resize:"vertical"}}))))))),null);
+ activePage===3&&React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr",gap:14,marginTop:18}},React.createElement(Field,{label:"Additional information"},React.createElement("textarea",{rows:3,value:kop.aanvullendeInfo,onChange:e=>updateKop(activeKop,{aanvullendeInfo:e.target.value}),style:{...inputStyle,resize:"vertical"}})))))),null);
   }
   return React.createElement("div",{style:{fontFamily:"Arial,sans-serif",padding:24,color:"#1f231c"}},
     React.createElement("h2",null,"Work Orders"),
