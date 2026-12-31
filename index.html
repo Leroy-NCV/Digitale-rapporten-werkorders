@@ -5422,10 +5422,14 @@ function App() {
   }
 
   async function openWerkorder(wo,werkopdrachtInfo){
-    const selectedRodId=activeWerkorder?.id===wo.id?drijfstangRapporten[activeDrijfstang]?.id:null;
+    const refreshing=activeWerkorder?.id===wo.id;
+    function restoredIndex(previous,index,loaded){
+      const id=refreshing&&previous[index]?.id;
+      return id?Math.max(0,loaded.findIndex(row=>row.id===id)):0;
+    }
     try{await flushPendingReportSaves()}catch(e){reportFailure(e);return}
     editSerial.current++;
-    setLoadError(""); setKoppen([]); setZuigerRapporten([]); setDrijfstangRapporten([]); setActiveDrijfstang(0); setKrukasRapport(null); setComponentRapport(null); setWerkorderTab("rapport"); setIllustrationZoom(false); setActiveZuiger(0); setShowZuigerKlantRapport(!!wo.archived_at); setShowGenericKlantRapport(!!wo.archived_at); setKopView(wo.archived_at?"preview":"intern");
+    setLoadError(""); setKoppen([]); setZuigerRapporten([]); setDrijfstangRapporten([]); setActiveDrijfstang(0); setKrukasRapport(null); setComponentRapport(null); setIllustrationZoom(false); setActiveZuiger(0);
     try{
       const fresh=async()=>{const [w]=await sb("werkorders?id=eq."+wo.id+"&select=*",{cache:"no-store"});if(!w)throw Error("Werkorder niet gevonden");return w;};
       wo=await fresh();
@@ -5442,12 +5446,19 @@ function App() {
       }
       const combined={...opened,werkopdracht:werkopdrachtInfo};
       registerRow("werkorders",opened);
-      setActiveWerkorder(combined); setActiveKop(0); setActivePage(1); setTerugOpmerking("");
+      setActiveWerkorder(combined); setActiveKop(0);
+      if(!refreshing||!!activeWerkorder.archived_at!==!!wo.archived_at){
+        setWerkorderTab("rapport"); setActivePage(1);
+        setShowZuigerKlantRapport(!!wo.archived_at); setShowGenericKlantRapport(!!wo.archived_at);
+        setKopView(wo.archived_at?"preview":"intern");
+      }
+      setTerugOpmerking("");
       if(isCilinderkopKlustype(wo.klustype)){
         const rows=await sb(`cilinderkop_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         const loadedKoppen=(rows||[]).map(row=>restoreCylinderHeadLimits(rowToKop(row),opened.motortype));
         loadedKoppen.forEach((k,i)=>registerRow("cilinderkop_rapporten",rows[i],kopToRow(k,wo.id)));
         setKoppen(loadedKoppen);
+        setActiveKop(restoredIndex(koppen,activeKop,loadedKoppen));
         let customer=wo.cilinderkop_klantdata||{};
         if(/M[ -]?220/i.test(wo.motortype||"")&&!wo.archived_at){
           const code="yanmar_oem_cilinderkop_g22001_22_1";
@@ -5468,14 +5479,16 @@ function App() {
           const identifiers=await afterIdentifiers(werkopdrachtInfo,wo.klustype);if(identifiers.warning)setLoadError(identifiers.warning);const reports=Array.from({length:count},(_,i)=>{const z=makeZuigerRapport(i+1);return {werkorder_id:wo.id,nummer:i+1,markering:"",type_variant:"",metingen:z.metingen,remarks:"",...identifiers.marks?.[i+1],werkuren:null};});
           rows=await sb("zuiger_rapporten",{method:"POST",body:JSON.stringify(reports)});
         }
-        setZuigerRapporten((rows||[]).map(r=>registerRow("zuiger_rapporten",r,normaliseZuiger(r))));
+        const pistons=(rows||[]).map(r=>registerRow("zuiger_rapporten",r,normaliseZuiger(r)));
+        setZuigerRapporten(pistons);
+        setActiveZuiger(restoredIndex(zuigerRapporten,activeZuiger,pistons));
       }else if(isDrijfstangKlustype(wo.klustype)){
         const t=drijfstangTemplates.find(x=>x.code===wo.rapport_template_code); const positions=t?.positions||["AA","BB","CC","DD","EE","FF","GG"]; const fase=wo.klustype==="connecting_rod_after"?"after":"before";
         let rows=await sb(`drijfstang_rapporten?werkorder_id=eq.${wo.id}&select=*&order=nummer.asc`);
         if(!rows||!rows.length){const count=Number(wo.aantal_koppen)||1;const identifiers=await afterIdentifiers(werkopdrachtInfo,wo.klustype);if(identifiers.warning)setLoadError(identifiers.warning);const reports=Array.from({length:count},(_,i)=>{const d=makeDrijfstangRapport(i+1,fase,positions);return {werkorder_id:wo.id,nummer:d.nummer,markering:"",fase,metingen:d.metingen,serration_condition:"",cracks:"",new_bolts:"",straightness:"",remarks:"",...identifiers.marks?.[i+1]};});rows=await sb("drijfstang_rapporten",{method:"POST",body:JSON.stringify(reports)});}
         const rods=(rows||[]).map(r=>registerRow("drijfstang_rapporten",r,normaliseDrijfstang(r,positions)));
         setDrijfstangRapporten(rods);
-        if(selectedRodId)setActiveDrijfstang(Math.max(0,rods.findIndex(r=>r.id===selectedRodId)));
+        setActiveDrijfstang(restoredIndex(drijfstangRapporten,activeDrijfstang,rods));
       }else if(isKrukasKlustype(wo.klustype)){
         const fase=wo.klustype==="krukas_na"?"after":wo.klustype==="krukas_voor"?"before":"inspection";
         let rows=await sb(`krukas_rapporten?werkorder_id=eq.${wo.id}&select=*&limit=1`);
