@@ -1037,6 +1037,16 @@ function mergeTechnicianNames(extra=[]){
  return result;
 }
 function cachedTechnicianNames(){try{const list=JSON.parse(lsGet("wo_extra_technicians","[]"));return Array.isArray(list)?list.filter(n=>typeof n==="string"):[];}catch{return [];}}
+function technicianKey(name){return normaliseTechnicianName(name).toLocaleLowerCase("nl")}
+function protectedTechnician(name){
+ return [...VOLLEDIGE_RECHTEN,...CONTROLE_RECHTEN].some(n=>technicianKey(n)===technicianKey(name));
+}
+function directoryLists(rows){
+ const inactive=rows.filter(r=>r.active===false&&!protectedTechnician(r.name)).map(r=>r.name);
+ const hidden=new Set(inactive.map(technicianKey));
+ const active=mergeTechnicianNames(rows.map(r=>r.name)).filter(n=>!hidden.has(technicianKey(n)));
+ return {active,inactive};
+}
 function normaliseerRechtenNaam(naam){ return naam==="Frank van Schaick"?"Frank Verschaick":naam; }
 function heeftVolledigeRechten(naam){ return VOLLEDIGE_RECHTEN.includes(normaliseerRechtenNaam(naam)); }
 function heeftControleRechten(naam){ return CONTROLE_RECHTEN.includes(naam); }
@@ -4990,20 +5000,27 @@ function App() {
     }catch(e){setLoadError(e.message)}finally{setReportTransitionPending(false)}
   }
   const [nicoMenuOpen,setNicoMenuOpen]=useState(false);
-  const [extraTechnicians,setExtraTechnicians]=useState(cachedTechnicianNames);
+  const [technicianRows,setTechnicianRows]=useState(()=>{
+    let inactive=[];
+    try{const saved=JSON.parse(lsGet("wo_inactive_technicians","[]"));if(Array.isArray(saved))inactive=saved}catch{}
+    return [...cachedTechnicianNames().map(name=>({name,active:true})),...inactive.map(name=>({name,active:false}))];
+  });
+  const directoryRequest=useRef(0);
+  const [directoryReady,setDirectoryReady]=useState(false);
+  const [rosterSession,setRosterSession]=useState(null);
   const [showAddTechnician,setShowAddTechnician]=useState(false);
   const [newTechnicianName,setNewTechnicianName]=useState("");
   const [savingTechnician,setSavingTechnician]=useState(false);
   const [technicianError,setTechnicianError]=useState("");
   const [technicianNotice,setTechnicianNotice]=useState("");
-  const allTechnicians=mergeTechnicianNames(extraTechnicians);
+  const {active:allTechnicians,inactive:inactiveTechnicians}=directoryLists(technicianRows);
   const allUsers=Array.from(new Set([...VOLLEDIGE_RECHTEN,...allTechnicians]));
   const [mode, setMode] = useState(() => {
     const saved=lsGet("wo_mode","kantoor");
     return ["kantoor","controle","monteur"].includes(saved)?saved:"kantoor";
   });
   const [monteurNaam, setMonteurNaam] = useState(() => lsGet("wo_monteur_naam", ""));
-  const [isLoggedIn, setIsLoggedIn] = useState(() => lsGet("wo_logged_in","")==="1" && [...GEBRUIKERS,...cachedTechnicianNames()].includes(lsGet("wo_monteur_naam","")));
+  const [isLoggedIn, setIsLoggedIn] = useState(() => lsGet("wo_logged_in","")==="1" && allUsers.includes(lsGet("wo_monteur_naam","")));
   const [reportAlerts,setReportAlerts]=useState([]);
   const [seenApprovals,setSeenApprovals]=useState({});
   const reportAlertSnapshot=useRef("");
@@ -5353,23 +5370,92 @@ function App() {
   },[isLoggedIn,monteurNaam,mode,view]);
 
   async function loadTechnicians(){
-    try{const rows=await sb("technicians?select=name&order=name.asc");const names=(rows||[]).map(r=>r.name);setExtraTechnicians(names);lsSet("wo_extra_technicians",JSON.stringify(names));setTechnicianError("");return names;}
-    catch(e){setTechnicianError("Could not load the shared technician list. "+e.message);return null;}
+    const request=++directoryRequest.current;
+    try{
+      const rows=await sb("technicians?select=id,name,active&order=name.asc",{cache:"no-store"});
+      if(request!==directoryRequest.current)return null;
+      const {active,inactive}=directoryLists(rows);
+      setTechnicianRows(rows);setDirectoryReady(true);
+      lsSet("wo_extra_technicians",JSON.stringify(active.filter(n=>!MONTEURS.includes(n))));
+      lsSet("wo_inactive_technicians",JSON.stringify(inactive));
+      setTechnicianError(current=>current.startsWith("De monteurslijst kon")?"":current);return active;
+    }
+    catch(e){if(request===directoryRequest.current)setTechnicianError("De monteurslijst kon niet worden geladen. Probeer opnieuw.");return null;}
   }
-  useEffect(()=>{const refresh=()=>loadTechnicians();window.addEventListener("focus",refresh);return()=>window.removeEventListener("focus",refresh);},[]);
+  useEffect(()=>{
+    const refresh=()=>{if(!document.hidden)loadTechnicians()};
+    window.addEventListener("focus",refresh);
+    const timer=window.setInterval(refresh,30000);
+    return()=>{window.removeEventListener("focus",refresh);window.clearInterval(timer)};
+  },[]);
+  useEffect(()=>{
+    if(view!=="monteurbeheer")setRosterSession(null);
+    if(view==="monteurbeheer"){setNewTechnicianName("");setShowAddTechnician(false);setTechnicianError("");setTechnicianNotice("");loadTechnicians();window.scrollTo(0,0)}
+  },[view]);
+  useEffect(()=>{
+    if(isLoggedIn&&directoryReady&&view!=="werkorder"&&inactiveTechnicians.some(n=>technicianKey(n)===technicianKey(monteurNaam)))logout();
+  },[isLoggedIn,directoryReady,view,technicianRows,monteurNaam]);
+  const canManageTechnicians=isLoggedIn&&["kantoor","controle"].includes(mode)&&magToewijzen(monteurNaam);
+  async function loginDirectory(event){
+    event.preventDefault();
+    if(!canManageTechnicians||savingTechnician)return;
+    const form=event.currentTarget;
+    const email=form.elements.directoryEmail.value.trim();
+    const password=form.elements.directoryPassword.value;
+    form.elements.directoryPassword.value="";
+    setSavingTechnician(true);setTechnicianError("");setTechnicianNotice("");
+    try{
+      const response=await fetch(SUPABASE_URL+"/auth/v1/token?grant_type=password",{method:"POST",cache:"no-store",headers:{apikey:SUPABASE_KEY,"Content-Type":"application/json"},body:JSON.stringify({email,password})});
+      if(!response.ok)throw Error();
+      const session=await response.json();
+      if(!session.access_token)throw Error();
+      if(String(session.user?.app_metadata?.workshop_technician_manager)!=="true"){
+        setTechnicianError("Dit account is niet aangewezen voor monteursbeheer.");return;
+      }
+      setRosterSession({token:session.access_token,until:Date.now()+Math.min(600,session.expires_in||600)*1000});
+    }catch{setTechnicianError("Aanmelden voor beheer is niet gelukt. Controleer je Supabase-account.")}
+    finally{setSavingTechnician(false)}
+  }
+  useEffect(()=>{
+    if(!rosterSession)return;
+    if(view!=="monteurbeheer"||!canManageTechnicians){setRosterSession(null);return;}
+    const timer=window.setTimeout(()=>setRosterSession(null),Math.max(0,rosterSession.until-Date.now()));
+    return()=>window.clearTimeout(timer);
+  },[rosterSession,view,canManageTechnicians]);
+  async function changeTechnician(name,active){
+    if(!rosterSession||Date.now()>=rosterSession.until||!canManageTechnicians||savingTechnician||!directoryReady||protectedTechnician(name)||technicianKey(name)===technicianKey(monteurNaam))return;
+    if(!active&&!confirm(name+" uit de actieve monteurslijst halen? Bestaande toewijzingen en rapporten blijven behouden. Je kunt deze monteur later herstellen."))return;
+    setSavingTechnician(true);setTechnicianError("");setTechnicianNotice("");
+    try{
+      let row=technicianRows.find(r=>technicianKey(r.name)===technicianKey(name));
+      if(!row&&!active&&MONTEURS.includes(name)){
+        [row]=await sb("technicians",{method:"POST",body:JSON.stringify({name})});
+      }
+      if(!row?.id)throw Error();
+      const saved=await sb("technicians?id=eq."+encodeURIComponent(row.id)+"&active=eq."+(!active)+"&select=id,active",{method:"PATCH",headers:{Authorization:"Bearer "+rosterSession.token},body:JSON.stringify({active})});
+      if(saved?.length!==1||saved[0].active!==active)throw Error();
+      ++directoryRequest.current;
+      setTechnicianRows(prev=>[...prev.filter(r=>r.id!==row.id),{...row,active}]);
+      setTechnicianNotice(name+(active?" is weer actief.":" is uit de actieve lijst gehaald."));
+      await loadTechnicians();
+    }catch{
+      await loadTechnicians();setTechnicianError("De status is niet bevestigd. Controleer je beheerrechten en vernieuw de lijst.");
+    }finally{setSavingTechnician(false)}
+  }
   async function addTechnician(){
-    if(mode!=="controle"||!magToewijzen(monteurNaam)||savingTechnician)return;
+    if(!canManageTechnicians||savingTechnician||!directoryReady)return;
     const name=normaliseTechnicianName(newTechnicianName);
     setTechnicianError("");setTechnicianNotice("");
-    if(name.length<2||name.length>80||/[\u0000-\u001f\u007f]/.test(name)){setTechnicianError("Enter a technician name of 2 to 80 characters.");return;}
-    if(allUsers.some(n=>n.toLocaleLowerCase("en")===name.toLocaleLowerCase("en"))){setTechnicianError("This name already exists. Select the existing technician above.");return;}
+    if(name.length<2||name.length>80||/[\u0000-\u001f\u007f]/.test(name)){setTechnicianError("Vul een naam van 2 tot 80 tekens in.");return;}
+    if(inactiveTechnicians.some(n=>technicianKey(n)===technicianKey(name))){setTechnicianError("Deze monteur is inactief. Kies Herstellen bij Monteurs beheren.");return;}
+    if(allUsers.some(n=>technicianKey(n)===technicianKey(name))){setTechnicianError("Deze naam staat al in de lijst.");return;}
     setSavingTechnician(true);
     try{
       const rows=await sb("technicians",{method:"POST",body:JSON.stringify({name}),prefer:"return=representation"});
       const saved=rows?.[0]?.name;if(!saved)throw new Error("No saved technician was returned. Reload the list before trying again.");
-      const names=mergeTechnicianNames([...extraTechnicians,saved]);setExtraTechnicians(names);lsSet("wo_extra_technicians",JSON.stringify(names));
-      setNewTechnicianName("");setShowAddTechnician(false);setTechnicianNotice(saved+" added. Select the name above to assign this technician.");
-    }catch(e){setTechnicianError(/409|23505/.test(e.message)?"This name was already added. The list has been refreshed.":"Could not add technician. "+e.message);if(/409|23505/.test(e.message))loadTechnicians();}
+      ++directoryRequest.current;setTechnicianRows(prev=>[...prev,rows[0]]);await loadTechnicians();
+      setNewTechnicianName("");setShowAddTechnician(false);setTechnicianNotice(saved+(view==="monteurbeheer"?" is toegevoegd.":" is toegevoegd. Selecteer de naam om de monteur toe te wijzen."));
+    }catch(e){const duplicate=/409|23505/.test(e.message);if(duplicate)await loadTechnicians();setTechnicianError(duplicate?"Deze naam bestaat al.":"Toevoegen mislukt. Controleer de verbinding en probeer opnieuw.");}
     finally{setSavingTechnician(false);}
   }
   async function loadKlustypen(){
@@ -5720,6 +5806,7 @@ function App() {
   async function toggleAssignedMonteur(naam){
     if(!activeWerkorder||mode!=="controle"||!magToewijzen(monteurNaam)) return;
     const a=assignedWorkOrderTechnicians(activeWerkorder);
+    if(!a.includes(naam)&&!allTechnicians.includes(naam))return;
     const next=a.includes(naam)?a.filter(x=>x!==naam):[...a,naam];
     const patch={assigned_monteurs:next,monteur:next[0]||""};
     setActiveWerkorder(p=>({...p,...patch}));
@@ -6067,6 +6154,7 @@ function App() {
   function countRejected(kop){let n=0;const deviation=r=>r.measured===""||r.measured==null||r.nominal===""||r.nominal==null?"":Number((parseFloat(r.measured)-Number(r.nominal)).toFixed(6));kop.seatRing.forEach(r=>{if(isRejected(r.measured,r.limit,r.direction))n++});kop.valve.forEach(r=>{if(isRejected(r.measuredQ,r.limitQ,r.directionQ||r.direction)||valveRRejected(r))n++});kop.valveStem.forEach(r=>{if(yanmarStemRejected(r)===true)n++});kop.valveGuide.forEach(r=>{if(yanmarGuideResult(kop,r)==="Rejected")n++});return n;}
 
   function login(){
+    if(!directoryReady){setLoginError("Wacht tot de monteurslijst geladen is en probeer opnieuw.");loadTechnicians();return;}
     const naam=allUsers.find(n=>n.toLowerCase()===String(loginNaam||"").trim().toLowerCase());
     if(!naam){ setLoginError("Select a valid name."); return; }
     if(String(loginCode)!=="0000"){ setLoginError("Incorrect access code."); return; }
@@ -6074,7 +6162,7 @@ function App() {
     const allowed=toegestaneModi(naam); setMode(allowed[0]||"monteur"); setView("overzicht"); setActiveWerkorder(null);
   }
   function logout(){
-    setIsLoggedIn(false); setMonteurNaam(""); setLoginNaam(""); setLoginCode(""); setLoginError(""); setView("overzicht"); setActiveWerkorder(null);
+    setRosterSession(null);    setIsLoggedIn(false); setMonteurNaam(""); setLoginNaam(""); setLoginCode(""); setLoginError(""); setView("overzicht"); setActiveWerkorder(null);
     try{ localStorage.removeItem("wo_monteur_naam"); }catch(e){}
   }
   const beschikbareModi=toegestaneModi(monteurNaam);
@@ -6103,7 +6191,7 @@ function App() {
       React.createElement("p",{className:"nv-nav-caption"},"WERKOMGEVING"),
       React.createElement("nav",{className:"nv-nav","aria-label":"Hoofdnavigatie"},
         ...beschikbareModi.map(m=>React.createElement("button",{key:m,type:"button",
-          "aria-current":mode===m&&!["rapporten","klustypen","analyse","monteurs"].includes(view)?"page":undefined,
+          "aria-current":mode===m&&!["rapporten","klustypen","analyse","monteurs","monteurbeheer"].includes(view)?"page":undefined,
           "aria-description":roleAlerts[m]?`${roleAlerts[m]} ${alertDescriptions[m]}`:undefined,
           onClick:()=>nicoNav(m,"overzicht")
         },React.createElement(NicoIcon,{name:m==="kantoor"?"office":m==="controle"?"supervisor":"tools"}),nicoRoleLabel[m],
@@ -6116,7 +6204,8 @@ function App() {
         },React.createElement(NicoIcon,{name:"report"}),"Analyse"),
         canAccessCustomerReports&&React.createElement("button",{type:"button","aria-current":view==="monteurs"?"page":undefined,
           onClick:()=>nicoNav("kantoor","monteurs")
-        },React.createElement(NicoIcon,{name:"tools"}),"Monteurs live")
+        },React.createElement(NicoIcon,{name:"tools"}),"Monteurs live"),
+        canManageTechnicians&&React.createElement("button",{type:"button","aria-current":view==="monteurbeheer"?"page":undefined,onClick:()=>nicoNav(mode,"monteurbeheer")},React.createElement(NicoIcon,{name:"tools"}),"Monteurs beheren")
       ),
       React.createElement("div",{className:"nv-sidebar-bottom"},React.createElement("p",null,"ENGINE REPAIR DIVISION",React.createElement("br"),"We keep your operations running."))
     ),
@@ -6124,7 +6213,7 @@ function App() {
       React.createElement("div",{className:"nv-breadcrumb"},
         React.createElement("button",{type:"button",className:"nv-menu-toggle nv-outline","aria-label":"Menu openen of sluiten","aria-controls":"nv-sidebar","aria-expanded":nicoMenuOpen,onClick:()=>setNicoMenuOpen(v=>!v)},React.createElement(NicoIcon,{name:"menu"})),
         React.createElement("span",null,"Werkplaats"),React.createElement("span",{"aria-hidden":true},"/"),
-        React.createElement("b",null,view==="rapporten"?"Rapporten":view==="klustypen"?"Werkopdrachten beheren":view==="analyse"?"Analyse":view==="monteurs"?"Monteurs live":nicoRoleLabel[mode])
+        React.createElement("b",null,view==="monteurbeheer"?"Monteurs beheren":view==="rapporten"?"Rapporten":view==="klustypen"?"Werkopdrachten beheren":view==="analyse"?"Analyse":view==="monteurs"?"Monteurs live":nicoRoleLabel[mode])
       ),
       React.createElement("div",{className:"nv-account"},React.createElement("span",{className:"nv-avatar","aria-hidden":true},monteurNaam.slice(0,1)),React.createElement("span",{className:"nv-account-name"},monteurNaam),React.createElement("button",{type:"button",className:"nv-outline",onClick:logout},"Sign out"))
     )
@@ -6142,12 +6231,12 @@ function App() {
       
       React.createElement("h1",{style:{margin:"0 0 6px",fontSize:22}},"Welkom terug"),
       React.createElement("div",{className:"nv-login-note"},"Sign in with your name and access code."),
-      React.createElement(Field,{label:"Name"},React.createElement("select",{value:loginNaam,onChange:e=>setLoginNaam(e.target.value),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},React.createElement(EnglishOption,{value:""},"Select your name..."),...allUsers.map(n=>React.createElement(EnglishOption,{key:n,value:n},n)))),
+      React.createElement(Field,{label:"Name"},React.createElement("select",{disabled:!directoryReady,value:loginNaam,onChange:e=>setLoginNaam(e.target.value),style:{...inputStyle,width:"100%",boxSizing:"border-box"}},React.createElement(EnglishOption,{value:""},"Select your name..."),...allUsers.map(n=>React.createElement(EnglishOption,{key:n,value:n},n)))),
       React.createElement("div",{style:{height:12}}),
       React.createElement(Field,{label:"Access code"},React.createElement(TextInput,{type:"password",inputMode:"numeric",value:loginCode,onChange:e=>setLoginCode(e.target.value),onKeyDown:e=>{if(e.key==="Enter")login();},placeholder:"0000",style:{width:"100%",boxSizing:"border-box"}})),
-      technicianError&&React.createElement("div",{role:"alert",style:{fontSize:12,marginTop:8,color:"#a42b24"}},technicianError),
+      technicianError&&React.createElement("div",{role:"alert",style:{fontSize:12,marginTop:8,color:"#a42b24"}},technicianError," ",React.createElement("button",{type:"button",onClick:()=>loadTechnicians()},"Opnieuw proberen")),
       loginError&&React.createElement("div",{style:{marginTop:10,color:"#b5362a",fontSize:12,fontWeight:700}},loginError),
-      React.createElement("button",{className:"nv-login-submit",onClick:login,disabled:!loginNaam||!loginCode,style:{marginTop:16,width:"100%",padding:"11px 14px",border:0,borderRadius:6,background:palette.accent,color:"#fff",fontWeight:800,cursor:"pointer"}},"Sign in")
+      React.createElement("button",{className:"nv-login-submit",onClick:login,disabled:!directoryReady||!loginNaam||!loginCode,style:{marginTop:16,width:"100%",padding:"11px 14px",border:0,borderRadius:6,background:palette.accent,color:"#fff",fontWeight:800,cursor:"pointer"}},"Sign in")
     ))
   );
   const btn=(label,onClick,extra={})=>React.createElement("button",{onClick,style:{padding:"9px 13px",borderRadius:6,border:`1px solid ${palette.line}`,background:"#fff",fontWeight:700,cursor:"pointer",...extra}},label);
@@ -6283,13 +6372,45 @@ function App() {
       ErrorBanner,supervisor.error&&React.createElement("p",{role:"alert",style:{color:"#982d23"}},supervisor.error),
       supervisor.rows&&React.createElement(React.Fragment,null,section("Awaiting review",teControleren,"There are currently no reports awaiting review.",palette.accent),section("Awaiting assignment — Assign technician",awaitingAssignment,"There are currently no work orders awaiting technician assignment.","#5b5f52"),section("Assigned work",assignedWork,"There are currently no assigned work orders in progress.","#697e93"))));
   }
-
+  if(view==="monteurbeheer"&&canManageTechnicians){
+    const h=React.createElement;
+    const card={background:"#fff",border:"1px solid "+palette.line,borderRadius:10,marginBottom:18,padding:18};
+    const list=(label,names,active)=>h("section",{style:card},
+      h("h2",{style:{fontSize:16,margin:"0 0 12px"}},label+" ("+names.length+")"),
+      ...[...names].sort((a,b)=>a.localeCompare(b,"nl")).map(name=>h("div",{key:name,style:{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,borderTop:"1px solid "+palette.line,padding:"10px 0"}},
+        h("strong",{style:{overflowWrap:"anywhere"}},name),
+        protectedTechnician(name)||technicianKey(name)===technicianKey(monteurNaam)?
+          h("span",{style:{fontSize:12,color:"#52697d"}},"Beschermde rol"):
+          h("button",{type:"button",disabled:!rosterSession||savingTechnician||!directoryReady,onClick:()=>changeTechnician(name,!active),"aria-label":(active?"Deactiveren: ":"Herstellen: ")+name,
+            style:{padding:"8px 12px",background:"#fff",color:active?"#993524":"#17694b",border:"1px solid "+palette.line,borderRadius:6,cursor:"pointer"}},active?"Deactiveren":"Herstellen"))));
+    return h("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg,color:palette.ink}},ModeSwitch,
+      h("main",{className:"nv-workspace",style:{maxWidth:820,margin:"0 auto",padding:24}},
+        h("div",{style:{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center"}},h("h1",{style:{fontSize:22}},"Monteurs beheren"),btn("Vernieuwen",()=>loadTechnicians())),
+        h("p",null,"Inactieve monteurs verdwijnen uit de aanmeldlijst en de lijst voor nieuwe toewijzingen. Bestaande werkorders en rapporten blijven behouden."),
+        h("form",{style:{...card,display:"flex",alignItems:"end",gap:12,flexWrap:"wrap"},onSubmit:e=>{e.preventDefault();addTechnician()}},
+          h("label",{style:{flex:"1 1 240px",fontWeight:700}},"Naam monteur",
+            h("input",{value:newTechnicianName,onChange:e=>setNewTechnicianName(e.target.value),disabled:savingTechnician,maxLength:80,required:true,style:{...inputStyle,width:"100%",boxSizing:"border-box",marginTop:6}})),
+          h("button",{type:"submit",disabled:!directoryReady||savingTechnician||!normaliseTechnicianName(newTechnicianName),style:{background:palette.accent,color:"#fff",border:0,borderRadius:6,padding:"12px 16px",fontWeight:700,cursor:"pointer"}},savingTechnician?"Bezig…":"Monteur toevoegen")),
+        rosterSession?h("div",{style:card},"Aangemeld voor beheer. ",btn("Beheer afsluiten",()=>setRosterSession(null))):
+        h("form",{style:card,onSubmit:loginDirectory},
+          h("h2",{style:{fontSize:16,marginTop:0}},"Deactiveren en herstellen"),
+          h("p",null,"Meld je aan met het bevoegde Supabase-account. De beheersessie sluit na tien minuten of zodra je dit scherm verlaat."),
+          h("div",{style:{display:"flex",flexWrap:"wrap",gap:12,alignItems:"end"}},
+            h("label",null,"E-mailadres",h("input",{name:"directoryEmail",type:"email",autoComplete:"username",required:true,style:{...inputStyle,display:"block"}})),
+            h("label",null,"Wachtwoord",h("input",{name:"directoryPassword",type:"password",autoComplete:"current-password",required:true,style:{...inputStyle,display:"block"}})),
+            h("button",{type:"submit",disabled:savingTechnician,style:{padding:11,background:palette.accent,color:"#fff",border:0,borderRadius:6}},"Aanmelden voor beheer"))),
+        technicianError&&h("p",{role:"alert",style:{color:"#a42b24"}},technicianError),
+        technicianNotice&&h("p",{role:"status",style:{color:"#17694b"}},technicianNotice),
+        !directoryReady&&!technicianError&&h("p",null,"Monteurs laden…"),
+        directoryReady&&list("Actieve monteurs",allTechnicians,true),
+        directoryReady&&inactiveTechnicians.length>0&&list("Inactieve monteurs",inactiveTechnicians,false)));
+  }
   if(canAccessCustomerReports&&view==="monteurs")return React.createElement(LiveMonteursOverzicht,{
     navigation:ModeSwitch,palette,monteurs:allTechnicians,getKlustypeNaam,pistonTemplates:zuigerTemplates,rodTemplates:drijfstangTemplates
   });
 
   if(canAccessCustomerReports&&view==="analyse"){
-    const overzicht=analysePerMonteur(werkopdrachten,allTechnicians);
+    const overzicht=analysePerMonteur(werkopdrachten,[...allTechnicians,...inactiveTechnicians]);
     const aantal=new Intl.NumberFormat("nl-NL");
     const percentage=new Intl.NumberFormat("nl-NL",{style:"percent",maximumFractionDigits:1});
     const datum=new Intl.DateTimeFormat("nl-NL",{timeZone:"Europe/Amsterdam"});
@@ -6405,9 +6526,9 @@ function App() {
       React.createElement("p",{style:{whiteSpace:"pre-wrap"}},activeWerkorder.werkbeschrijving),
       mode==="kantoor"&&!activeWerkorder.archived_at&&btn("Doorzetten naar werkplaatschef",()=>verplaatsRapport({status:"open"})),
       btn("← Terug",()=>{setActiveWerkorder(null);setView("overzicht")})));
-    const header=React.createElement("div",{style:{background:"#fff",borderBottom:`1px solid ${palette.line}`,padding:"14px 20px"}},React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:16,alignItems:"center",fontSize:13}},React.createElement("span",null,React.createElement("b",null,"Order "),activeWerkorder.werkopdracht?.order_nummer),React.createElement("span",null,React.createElement("b",null,"Vessel "),activeWerkorder.werkopdracht?.schip_klant),React.createElement("span",null,React.createElement("b",null,"Job type "),getKlustypeNaam(activeWerkorder.klustype)),React.createElement("span",null,React.createElement("b",null,"Engine type "),lockedEngineType),React.createElement(StatusBadge,{status:activeWerkorder.status}),activeWerkorder.status==="goedgekeurd"&&React.createElement("span",null,React.createElement("strong",null,"Approved by")," ",activeWerkorder.goedgekeurd_door||"Approver not recorded"),React.createElement("span",{role:"status",style:{color:saveIssue?"#9a2c15":saving?"#865400":"#24634a",fontWeight:600}},saveIssue||(saving?"Bezig met opslaan…":"Opgeslagen")),saveIssue&&btn("Opnieuw proberen / verschil bekijken",retryReportSave),!saveIssue&&btn(remoteNotice?"Wijzigingen van collega laden":"Vernieuwen",()=>openWerkorder(activeWerkorder,activeWerkorder.werkopdracht)),(mode==="monteur"||mode==="kantoor")&&["open","teruggestuurd"].includes(activeWerkorder.status)&&btn(activeWerkorder.status==="teruggestuurd"?"Resubmit Report":"Submit Report",indienenTerControle,{marginLeft:"auto",background:palette.accent,color:"#fff",border:"none",fontWeight:800}),btn("← Back",()=>nicoNav(mode,"overzicht"))),React.createElement("div",{style:{marginTop:10,maxWidth:900}},React.createElement(WorkOrderNextAction,{order:activeWerkorder}),mode==="controle"&&magToewijzen(monteurNaam)&&React.createElement("div",{style:{marginBottom:12,padding:10,border:`1px solid ${palette.line}`,borderRadius:6,background:"#fafaf7"}},React.createElement("div",{style:{fontSize:12,fontWeight:800,marginBottom:7}},"ASSIGN TECHNICIANS"),React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:6}},...allTechnicians.map(n=>{const selected=assignedWorkOrderTechnicians(activeWerkorder).includes(n);return React.createElement("button",{type:"button",key:n,onClick:()=>toggleAssignedMonteur(n),style:{padding:"6px 9px",borderRadius:16,border:`1px solid ${selected?palette.accent:palette.line}`,background:selected?"#fbeee6":"#fff",cursor:"pointer",fontWeight:selected?700:500}},selected?"✓ "+n:n)})),React.createElement("div",{style:{fontSize:11,color:"#666",marginTop:7}},"Report history: ",werkorderMonteursTekst(activeWerkorder)||"no one yet"),
+    const header=React.createElement("div",{style:{background:"#fff",borderBottom:`1px solid ${palette.line}`,padding:"14px 20px"}},React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:16,alignItems:"center",fontSize:13}},React.createElement("span",null,React.createElement("b",null,"Order "),activeWerkorder.werkopdracht?.order_nummer),React.createElement("span",null,React.createElement("b",null,"Vessel "),activeWerkorder.werkopdracht?.schip_klant),React.createElement("span",null,React.createElement("b",null,"Job type "),getKlustypeNaam(activeWerkorder.klustype)),React.createElement("span",null,React.createElement("b",null,"Engine type "),lockedEngineType),React.createElement(StatusBadge,{status:activeWerkorder.status}),activeWerkorder.status==="goedgekeurd"&&React.createElement("span",null,React.createElement("strong",null,"Approved by")," ",activeWerkorder.goedgekeurd_door||"Approver not recorded"),React.createElement("span",{role:"status",style:{color:saveIssue?"#9a2c15":saving?"#865400":"#24634a",fontWeight:600}},saveIssue||(saving?"Bezig met opslaan…":"Opgeslagen")),saveIssue&&btn("Opnieuw proberen / verschil bekijken",retryReportSave),!saveIssue&&btn(remoteNotice?"Wijzigingen van collega laden":"Vernieuwen",()=>openWerkorder(activeWerkorder,activeWerkorder.werkopdracht)),(mode==="monteur"||mode==="kantoor")&&["open","teruggestuurd"].includes(activeWerkorder.status)&&btn(activeWerkorder.status==="teruggestuurd"?"Resubmit Report":"Submit Report",indienenTerControle,{marginLeft:"auto",background:palette.accent,color:"#fff",border:"none",fontWeight:800}),btn("← Back",()=>nicoNav(mode,"overzicht"))),React.createElement("div",{style:{marginTop:10,maxWidth:900}},React.createElement(WorkOrderNextAction,{order:activeWerkorder}),mode==="controle"&&magToewijzen(monteurNaam)&&React.createElement("div",{style:{marginBottom:12,padding:10,border:`1px solid ${palette.line}`,borderRadius:6,background:"#fafaf7"}},React.createElement("div",{style:{fontSize:12,fontWeight:800,marginBottom:7}},"ASSIGN TECHNICIANS"),React.createElement("div",{style:{display:"flex",flexWrap:"wrap",gap:6}},...Array.from(new Set([...allTechnicians,...assignedWorkOrderTechnicians(activeWerkorder)])).map(n=>{const selected=assignedWorkOrderTechnicians(activeWerkorder).includes(n);return React.createElement("button",{type:"button",key:n,disabled:!directoryReady,onClick:()=>toggleAssignedMonteur(n),style:{padding:"6px 9px",borderRadius:16,border:`1px solid ${selected?palette.accent:palette.line}`,background:selected?"#fbeee6":"#fff",cursor:"pointer",fontWeight:selected?700:500}},selected?"✓ "+n+(allTechnicians.includes(n)?"":" (inactief)"):n)})),React.createElement("div",{style:{fontSize:11,color:"#666",marginTop:7}},"Report history: ",werkorderMonteursTekst(activeWerkorder)||"no one yet"),
 React.createElement("button",{type:"button",onClick:()=>{setShowAddTechnician(v=>!v);setTechnicianError("");setTechnicianNotice("");},style:{marginTop:10,padding:"7px 10px",border:"1px solid #bbb",borderRadius:5,background:"#fff",cursor:"pointer"}},showAddTechnician?"Cancel":"+ Add technician"),
-showAddTechnician&&React.createElement("form",{onSubmit:e=>{e.preventDefault();addTechnician();},style:{display:"flex",gap:8,alignItems:"end",flexWrap:"wrap",marginTop:10}},React.createElement(Field,{label:"Technician name"},React.createElement("input",{value:newTechnicianName,onChange:e=>setNewTechnicianName(e.target.value),maxLength:80,disabled:savingTechnician,autoFocus:true,placeholder:"Full name",style:inputStyle})),React.createElement("button",{type:"submit",disabled:savingTechnician||!normaliseTechnicianName(newTechnicianName),style:{padding:10,border:0,borderRadius:5,background:palette.accent,color:"#fff"}},savingTechnician?"Saving…":"Save technician")),
+showAddTechnician&&React.createElement("form",{onSubmit:e=>{e.preventDefault();addTechnician();},style:{display:"flex",gap:8,alignItems:"end",flexWrap:"wrap",marginTop:10}},React.createElement(Field,{label:"Technician name"},React.createElement("input",{value:newTechnicianName,onChange:e=>setNewTechnicianName(e.target.value),maxLength:80,disabled:savingTechnician,autoFocus:true,placeholder:"Full name",style:inputStyle})),React.createElement("button",{type:"submit",disabled:!directoryReady||savingTechnician||!normaliseTechnicianName(newTechnicianName),style:{padding:10,border:0,borderRadius:5,background:palette.accent,color:"#fff"}},savingTechnician?"Saving…":"Save technician")),
 technicianError&&React.createElement("div",{role:"alert",style:{marginTop:8,color:"#a42b24",fontSize:12}},technicianError),
 technicianNotice&&React.createElement("div",{role:"status",style:{marginTop:8,color:"#237340",fontSize:12}},technicianNotice)),React.createElement("div",{style:{fontSize:12,fontWeight:700,marginBottom:4}},"WORK DESCRIPTION"),mode==="kantoor"?React.createElement("textarea",{value:activeWerkorder.werkbeschrijving||"",onChange:e=>updateWerkbeschrijving(e.target.value),rows:3,style:{...inputStyle,width:"100%",boxSizing:"border-box"}}):React.createElement("div",{style:{padding:10,border:`1px solid ${palette.line}`,borderRadius:6,background:"#fbeee6",whiteSpace:"pre-wrap"}},activeWerkorder.werkbeschrijving||"No work description")),React.createElement("div",{style:{display:"grid",gridTemplateColumns:"150px 1fr",gap:12,marginTop:12,maxWidth:760}},React.createElement(Field,{label:"Completed"},React.createElement("label",{style:{display:"flex",gap:8,alignItems:"center",padding:"10px 0"}},React.createElement("input",{type:"checkbox",checked:!!activeWerkorder.uitgevoerd,onChange:e=>updateWerkorderProgress({uitgevoerd:e.target.checked})}),"Work completed")),React.createElement(Field,{label:"Technician remarks"},React.createElement("textarea",{rows:2,value:activeWerkorder.monteur_opmerking||"",onChange:e=>updateWerkorderProgress({monteur_opmerking:e.target.value}),style:{...inputStyle,resize:"vertical"}}))),
       (mode==="monteur"||mode==="kantoor")&&["open","teruggestuurd"].includes(activeWerkorder.status)&&React.createElement("button",{type:"button",disabled:reportTransitionPending,onClick:indienenTerControle,style:{position:"fixed",right:20,bottom:20,zIndex:9999,padding:"14px 20px",border:0,borderRadius:7,background:palette.accent,color:"#fff",fontWeight:900,fontSize:15,boxShadow:"0 5px 18px rgba(0,0,0,.25)",cursor:"pointer"}},activeWerkorder.status==="teruggestuurd"?"Resubmit Report":"Submit Report")
