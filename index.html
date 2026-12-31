@@ -4890,6 +4890,59 @@ function parseWorkshopMail(body) {
     test?h("p",null,"Testbericht · aanmaken uitgeschakeld."):h("button",{type:"button",disabled:busy||!!error||!batch.length,onClick:create,style:{...action,marginTop:14,background:busy||error||!batch.length?"#677689":"#075c92",color:"white"}},busy?"Bezig…":"Werkopdrachten aanmaken ("+batch.length+")")
    )));
 }
+async function fetchSupervisorOrders(signal){
+  const path="werkorders?select=id,werkopdracht_id,klustype,motortype,status,assigned_monteurs,monteur,uitgevoerd,created_at,werkopdrachten(id,order_nummer,schip_klant,datum,created_at)&archived_at=is.null&status=in.(open,teruggestuurd,ter_controle)&order=created_at.desc,id.desc";
+  const orders=new Map();
+  for(let offset=0;;offset+=250){
+    const rows=await sb(path+"&limit=250&offset="+offset,{cache:"no-store",signal});
+    if(!Array.isArray(rows))throw Error("Geen geldige werklijst");
+    for(const {werkopdrachten:wop,...wor} of rows){
+      if(!wop)throw Error("Werkopdracht ontbreekt");
+      orders.set(wor.id,{wor,wop});
+    }
+    if(rows.length<250)break;
+  }
+  return [...orders.values()].sort((a,b)=>String(b.wop.created_at).localeCompare(String(a.wop.created_at)));
+}
+function useSupervisorOverview(enabled,owner){
+  const [state,setState]=useState({rows:null,error:"",busy:false});
+  const refresh=useRef(null);
+  useEffect(()=>{
+    if(!enabled)return;
+    let stopped=false,current=null;
+    const load=async(force=false)=>{
+      if(stopped||(!force&&current))return;
+      current?.abort();
+      const request=current=new AbortController();
+      const timer=window.setTimeout(()=>request.abort(),15000);
+      setState(s=>({...s,busy:true}));
+      try{
+        const rows=await fetchSupervisorOrders(request.signal);
+        if(!stopped&&current===request)setState({rows,error:"",busy:false});
+      }catch{
+        if(!stopped&&current===request)setState(s=>({...s,busy:false,error:s.rows?"Bijwerken mislukt. De laatst geladen lijst blijft zichtbaar.":"Laden mislukt. Het overzicht probeert het automatisch opnieuw."}));
+      }finally{
+        window.clearTimeout(timer);
+        if(current===request)current=null;
+      }
+    };
+    const resume=()=>{if(!document.hidden)load()};
+    refresh.current=()=>load(true);
+    window.scrollTo(0,0);
+    setState({rows:null,error:"",busy:true});
+    load();
+    const interval=window.setInterval(resume,20000);
+    window.addEventListener("focus",resume);
+    document.addEventListener("visibilitychange",resume);
+    return()=>{
+      stopped=true;refresh.current=null;current?.abort();
+      window.clearInterval(interval);
+      window.removeEventListener("focus",resume);
+      document.removeEventListener("visibilitychange",resume);
+    };
+  },[enabled,owner]);
+  return {...state,reload:()=>refresh.current?.()};
+}
 function activeJobs(jobs){
  return jobs.map(job=>({...job,werkorders:(job.werkorders||[]).filter(w=>!w.archived_at)}))
  .filter((job,i)=>job.werkorders.length||!jobs[i].werkorders?.length);
@@ -4959,6 +5012,7 @@ function App() {
   const [loginCode, setLoginCode] = useState("");
   const [loginError, setLoginError] = useState("");
   const [view, setView] = useState("overzicht");
+  const supervisor=useSupervisorOverview(isLoggedIn&&mode==="controle"&&view==="overzicht",monteurNaam);
   const [rapportPreviewCode,setRapportPreviewCode]=useState("");
   const [rapportPreviewPistonTemplate,setRapportPreviewPistonTemplate]=useState("");
   const [rapportPreviewMotor,setRapportPreviewMotor]=useState("6N21AL-DV");
@@ -5243,6 +5297,7 @@ function App() {
   useEffect(()=>{
     if(view==="analyse"&&mode==="kantoor"){loadOverzicht();return;}
     if(view!=="overzicht")return;
+    if(mode==="controle"){setLoadError("");return;}
     if(mode==="monteur")loadMonteurLijst();else loadOverzicht();
   },[view,mode,monteurNaam]);
   useEffect(()=>{
@@ -5284,7 +5339,7 @@ function App() {
         if(volgtMonteurLijst){
           const current=JSON.stringify(eigenWerkorders.map(order=>[order.id,order.status,order.opmerking_controle||""]).sort());
           if(current!==monteurSnapshot&&await loadMonteurLijst({silent:true,isCurrent:()=>!cancelled}))monteurSnapshot=current;
-        }else if(previous&&previous!==snapshot&&["overzicht","analyse"].includes(view)){
+        }else if(mode!=="controle"&&previous&&previous!==snapshot&&["overzicht","analyse"].includes(view)){
           loadOverzicht();
         }
       }catch{
@@ -6037,7 +6092,7 @@ function App() {
   const nicoNav=(targetMode,targetView)=>{
     if(view==="werkorder"&&saveTimer.current?.dirty()){flushPendingReportSaves().then(()=>{setMode(targetMode);setView(targetView);setActiveWerkorder(null);setNicoMenuOpen(false)}).catch(reportFailure);return;}
     if(mode===targetMode&&view==="overzicht"&&targetView==="overzicht"){
-      if(mode==="monteur")loadMonteurLijst();else loadOverzicht();
+      if(mode==="controle"){window.scrollTo(0,0);setLoadError("");supervisor.reload()}else if(mode==="monteur")loadMonteurLijst();else loadOverzicht();
     }
     setMode(targetMode);setView(targetView);setActiveWerkorder(null);setNicoMenuOpen(false);
   };
@@ -6207,14 +6262,14 @@ function App() {
     const teControleren=[];
     const awaitingAssignment=[];
     const assignedWork=[];
-    (werkopdrachten||[]).forEach(wop=>(wop.werkorders||[]).forEach(wor=>{
+    (supervisor.rows||[]).forEach(({wor,wop})=>{
       const item={wor,wop};
       if(wor.status==="ter_controle") teControleren.push(item);
       else if(wor.status==="open"||wor.status==="teruggestuurd"){
         if(workOrderTask(wor).queue==="assignment")awaitingAssignment.push(item);
         else assignedWork.push(item);
       }
-    }));
+    });
     const renderControleRij=({wor,wop})=>React.createElement("button",{key:wor.id,onClick:()=>openWerkorder(wor,wop),style:{width:"100%",textAlign:"left",display:"grid",gridTemplateColumns:"minmax(120px,1fr) minmax(110px,.9fr) minmax(140px,1.2fr) auto",gap:10,alignItems:"center",padding:"11px 12px",borderRadius:6,border:`1px solid ${palette.line}`,background:"#fff",cursor:"pointer"}},
       React.createElement("div",null,React.createElement("b",null,wop.order_nummer),React.createElement("div",{style:{fontSize:12,color:"#666",marginTop:2}},wop.schip_klant," · ",wop.datum)),
       React.createElement("div",{style:{fontSize:13}},getKlustypeNaam(wor.klustype),wor.motortype&&wor.motortype!=="-"?React.createElement("div",{style:{fontSize:12,color:"#666",marginTop:2}},wor.motortype):null),
@@ -6222,7 +6277,11 @@ function App() {
       React.createElement("div",null,workOrderTask(wor).queue==="assignment"?React.createElement("strong",{style:{fontSize:12}},"Awaiting assignment"):React.createElement(StatusBadge,{status:wor.status}),React.createElement("div",{style:{fontSize:12,marginTop:4}},"Next: ",workOrderTask(wor).action))
     );
     const section=(title,items,emptyText,accent)=>React.createElement("div",{style:{marginBottom:22}},React.createElement("div",{style:{display:"flex",alignItems:"center",gap:8,marginBottom:9}},React.createElement("h2",{style:{fontSize:16,margin:0}},title),React.createElement("span",{style:{fontSize:11,fontWeight:800,borderRadius:12,padding:"2px 7px",background:accent,color:"#fff"}},items.length)),items.length?React.createElement("div",{style:{display:"flex",flexDirection:"column",gap:7}},...items.map(renderControleRij)):React.createElement("div",{style:{background:"#fff",border:`1px solid ${palette.line}`,borderRadius:7,padding:14,color:"#777",fontSize:13}},emptyText));
-    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg,color:palette.ink}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:1100,margin:"0 auto"}},React.createElement("h1",{style:{fontSize:21,margin:"0 0 18px"}},"Assign technician & review reports"),ErrorBanner,section("Awaiting review",teControleren,"There are currently no reports awaiting review.",palette.accent),section("Awaiting assignment — Assign technician",awaitingAssignment,"There are currently no work orders awaiting technician assignment.","#5b5f52"),section("Assigned work",assignedWork,"There are currently no assigned work orders in progress.","#697e93")));
+    return React.createElement("div",{className:"nv-shell",style:{minHeight:"100%",background:palette.bg,color:palette.ink}},ModeSwitch,React.createElement("div",{className:"nv-workspace",style:{padding:28,maxWidth:1100,margin:"0 auto"}},React.createElement("h1",{style:{fontSize:21,margin:"0 0 18px"}},"Assign technician & review reports"),React.createElement("div",{style:{display:"flex",alignItems:"center",gap:12,marginBottom:15}},
+      btn("Vernieuwen",supervisor.reload),
+      (supervisor.busy||(!supervisor.rows&&!supervisor.error))&&React.createElement("span",{role:"status"},supervisor.rows?"Overzicht bijwerken…":"Werkorders laden…")),
+      ErrorBanner,supervisor.error&&React.createElement("p",{role:"alert",style:{color:"#982d23"}},supervisor.error),
+      supervisor.rows&&React.createElement(React.Fragment,null,section("Awaiting review",teControleren,"There are currently no reports awaiting review.",palette.accent),section("Awaiting assignment — Assign technician",awaitingAssignment,"There are currently no work orders awaiting technician assignment.","#5b5f52"),section("Assigned work",assignedWork,"There are currently no assigned work orders in progress.","#697e93"))));
   }
 
   if(canAccessCustomerReports&&view==="monteurs")return React.createElement(LiveMonteursOverzicht,{
