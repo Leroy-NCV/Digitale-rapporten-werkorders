@@ -1210,7 +1210,7 @@ const splitReports={
 function reportBase(code){return splitReports[code]?.base||code}
 function reportPhase(code){return splitReports[code]?.phase||""}
 function isAfterOrder(code){return !legacyReports.has(code)&&/_(na|after)$/.test(code)}
-const legacyReports=new Set([...Object.values(splitReports).map(x=>x.base),"governor"]);
+const legacyReports=new Set([...Object.values(splitReports).map(x=>x.base),"governor","turbo"]);
 function isCilinderkopKlustype(code){return ["cilinderkop","cilinderkop_overhaul_niet_yanmar"].includes(reportBase(code))}
 function newOrderTypes(items){return items.filter(item=>!legacyReports.has(item.value||item.code))}
 function phaseName(code){return reportPhase(code)==="before"?"VOOR":reportPhase(code)==="after"?"NA":""}
@@ -4479,7 +4479,7 @@ function CoolingWaterPumpReport({report,werkorder={},onChange,readonly=false}){
   for(let i=0;i<parts.length;i+=12)pages.push(["Onderdelenlijst",table(["Ref.","Part no.","Description","Qty","Status","Remark"],parts.slice(i,i+12).map(p=>[p.ref||blank,p.partNo||blank,p.description||blank,p.qty??blank,englishChoice(p.status)||blank,p.remark||blank]))]);
   for(let i=0;i<photos.length;i+=2)pages.push(["Photographs & findings",h("div",null,...photos.slice(i,i+2).map((photo,j)=>h("figure",{key:j,style:{margin:"0 0 15px",pageBreakInside:"avoid"}},h("img",{src:photo.image,alt:"Foto koelwaterpomp "+(i+j+1),style:{display:"block",maxWidth:"100%",maxHeight:"100mm",objectFit:"contain",margin:"0 auto"}}),h("figcaption",{style:{fontSize:10,whiteSpace:"pre-wrap",overflowWrap:"anywhere"}},(i+j+1)+". "+(photo.caption||"Koelwaterpomp")))))]);
  }
- return h(UiReportLanguage.Provider,{value:"nl"},h("div",{id:readonly?"generic-klantrapport":undefined,className:"cooling-pump-report","data-cooling-profile":profile.id,...(readonly?{lang:"nl",translate:"no","data-report-language":"nl"}:{}),style:readonly?{width:"190mm",fontFamily:"Arial, sans-serif",background:"#fff",color:"#142d40"}:{}},...pages.map(([title,content],i)=>h("section",{key:i,className:readonly?"cooling-pump-report-page":"cooling-pump-entry-section",style:readonly?{width:"190mm",minHeight:"270mm",padding:"5mm",boxSizing:"border-box",display:"flex",flexDirection:"column",background:"#fff",marginBottom:12,pageBreakBefore:i?"always":"auto",fontSize:9,lineHeight:1.35}:{padding:14,marginTop:16,border:"1px solid #b8cbd8",borderRadius:6}},
+ return h(UiReportLanguage.Provider,{value:"nl"},h("div",{id:readonly?"generic-klantrapport":undefined,className:"cooling-pump-report","data-cooling-profile":profile.id,"data-pump-phase":phase,...(readonly?{lang:"nl",translate:"no","data-report-language":"nl"}:{}),style:readonly?{width:"190mm",fontFamily:"Arial, sans-serif",background:"#fff",color:"#142d40"}:{}},...pages.map(([title,content],i)=>h("section",{key:i,className:readonly?"cooling-pump-report-page":"cooling-pump-entry-section",style:readonly?{width:"190mm",minHeight:"270mm",padding:"5mm",boxSizing:"border-box",display:"flex",flexDirection:"column",background:"#fff",marginBottom:12,pageBreakBefore:i?"always":"auto",fontSize:9,lineHeight:1.35}:{padding:14,marginTop:16,border:"1px solid #b8cbd8",borderRadius:6}},
   readonly?h(React.Fragment,null,h("img",{src:NICOVERKEN_HEADER_IMAGE,alt:"Nicoverken Engine Repair",style:{width:"100%",height:"auto",marginBottom:8}}),i===0&&CRATE_OPTIONS.includes(werkorder.wooden_crate_ok)&&h("div",null,"Is de houten kist nog in goede staat? ",choiceText(werkorder.wooden_crate_ok)),h("h1",{style:{fontSize:15,textAlign:"center",color:"#145891",margin:"8px 0"}},"MEETRAPPORT KOELWATERPOMP"+(phase?beforeOnly?" — VOOR":" — NA":"")),note(pumpText(profile.label)),table(["Schip / klant","Ordernummer","Pump serial no."],[[werkorder.werkopdracht?.schip_klant||blank,werkorder.werkopdracht?.order_nummer||blank,d.serial||blank]])):null,
   h("h2",{style:{fontSize:readonly?12:16,color:"#145891",margin:"10px 0"}},(i+1)+". "+dutchUiText(title)),content,
   readonly?h("footer",{style:{marginTop:"auto",paddingTop:10,borderTop:"1px solid #a8bdcc",fontSize:7}},"Nicoverken Engine Repair | "+pumpText(profile.label)+" | Pagina "+(i+1)+" / "+pages.length,!mak25&&h("div",null,"Bron: "+source)):null
@@ -5097,7 +5097,7 @@ function App() {
   const [savingKlustype,setSavingKlustype]=useState(false);
 
   const palette = { bg: "#f3f6f9", ink: "#183c59", accent: "#0055a5", panel: "#ffffff", line: "#dce6ef" };
-  const KLUSTYPEN = [...(klustypenDb.length ? klustypenDb : KLUSTYPEN_FALLBACK),...KLUSTYPEN_FALLBACK.filter(k=>!(klustypenDb.length ? klustypenDb : KLUSTYPEN_FALLBACK).some(x=>(x.value||x.code)===(k.value||k.code)))].map(k=>({...k,label:englishJobType(k.code||k.value,k.label||k.naam)}));
+  const KLUSTYPEN = [...(klustypenDb.length ? klustypenDb : KLUSTYPEN_FALLBACK),...KLUSTYPEN_FALLBACK.filter(k=>!(klustypenDb.length ? klustypenDb : KLUSTYPEN_FALLBACK).some(x=>(x.value||x.code)===(k.value||k.code)))].map(k=>({...k,weergavenaam:k.weergavenaam||({governor_voor:"Regulateur — VOOR",governor_na:"Regulateur — NA"})[k.code],label:englishJobType(k.code||k.value,k.label||k.naam)}));
   const getKlustype = code => KLUSTYPEN.find(k => (k.value||k.code) === code) || KLUSTYPEN_FALLBACK.find(k=>k.value===code);
   const getKlustypeNaam = (code,forReport=false) => {
     const klustype=getKlustype(code);
@@ -5471,7 +5471,7 @@ function App() {
       const kt=getKlustype(worDraft.klustype);
       const seed=worDraft.klustype==="voeringen_na"?await linerAfterSeed(huidigeWerkopdracht,worDraft.aantal):null;
       const identifiers=await afterIdentifiers(huidigeWerkopdracht,worDraft.klustype);
-      const headSeed=await beforeHeadMarks({...worDraft,werkopdracht_id:huidigeWerkopdracht.id});
+      const headSeed=await beforeHeadMarks({...worDraft,werkopdracht_id:huidigeWerkopdracht.id}).catch(()=>({warning:"Controleer de markeringen handmatig. Het VOOR-rapport kon niet worden opgehaald."}));
       const [createdWO]=await sb("werkorders",{method:"POST",body:JSON.stringify({
         ...(worDraft.hold&&isAfterOrder(worDraft.klustype)?{status:"bij_kantoor"}:{}),werkopdracht_id:huidigeWerkopdracht.id, klustype:worDraft.klustype, motortype:worDraft.motortype || "-", rapport_template_code: isLiner?CYLINDER_LINER_COUNT_TEMPLATE:isMotortypeTemplateKlustype(worDraft.klustype)&&worDraft.rapportTemplateCode!=="__manual__"?(worDraft.rapportTemplateCode||null):null, monteur:"", assigned_monteurs:[], rapport_monteurs:[],
         aantal_koppen:(isLiner||isCilinderkopKlustype(worDraft.klustype)||isZuigerKlustype(worDraft.klustype)||isDrijfstangKlustype(worDraft.klustype)||String(worDraft.klustype).startsWith("brandstof_pomp"))?(Number(worDraft.aantal)||1):1, werkbeschrijving:worDraft.werkbeschrijving, rapport_type:kt?.rapport_type||worDraft.klustype||"generiek"
@@ -5739,7 +5739,7 @@ function App() {
     if(!el||!window.html2pdf||!el.getAttribute("data-cooling-profile")){setLoadError("Select the exact pump type before entering measurements or exporting.");return;}
     try{
       await waitForCylinderReportImages(el);
-      const filename="cooling_water_pump_"+el.getAttribute("data-cooling-profile")+"_blank.pdf";
+      const filename="cooling_water_pump_"+el.getAttribute("data-cooling-profile")+"_"+(el.getAttribute("data-pump-phase")||"combined")+"_blank.pdf";
       const pdf=await createTurboReportPdf(el,{margin:[5,5,5,5],filename,image:{type:"jpeg",quality:.98},html2canvas:{scale:2,useCORS:true,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"}},":scope > .cooling-pump-report-page");
       pdf.save(filename);
     }catch(e){setLoadError(e.message);}
@@ -6099,11 +6099,10 @@ function App() {
 
   if(view==="rapporten"&&canAccessCustomerReports){
     const motorToleranties={"6EY18ALW":{"axial_max_mm":0.18,"case_gear_max_mm":0.3,"bush_tolerance_mm":"+0.021 / 0","shaft_bush_max_mm":0.2,"shaft_tolerance_mm":"-0.04 / -0.053"},"6EY22LW":{"axial_max_mm":0.22,"bush_nominal_mm":40,"gear_nominal_mm":84,"case_gear_max_mm":0.5,"shaft_nominal_mm":40,"shaft_bush_max_mm":0.15,"bush_wear_limit_mm":0.1,"shaft_wear_limit_mm":-0.12},"6EY26L":{"axial_max_mm":0.18,"bush_nominal_mm":40,"case_gear_max_mm":0.5,"shaft_nominal_mm":40,"bush_tolerance_mm":"+0.076 / +0.060","shaft_bush_max_mm":0.15,"bush_wear_limit_mm":0.1,"shaft_tolerance_mm":"±0.008","shaft_wear_limit_mm":-0.12,"measurement_positions":6},"6N18L-EV":{"axial_max_mm":0.18,"bush_nominal_mm":30,"case_gear_max_mm":0.3,"shaft_nominal_mm":30,"shaft_bush_max_mm":0.2,"bush_wear_limit_mm":0.15,"measurement_positions":4},"6N21AL-DV":{"axial_max_mm":0.18,"bush_nominal_mm":40,"case_gear_max_mm":0.5,"shaft_nominal_mm":40,"bush_tolerance_mm":"+0.076 / +0.060","shaft_bush_max_mm":0.15,"bush_wear_limit_mm":0.1,"shaft_tolerance_mm":"±0.008","shaft_wear_limit_mm":-0.12,"measurement_positions":4},"6N280L-EV":{"bush_nominal_mm":50,"shaft_nominal_mm":50,"bush_wear_limit_mm":0.2,"shaft_wear_limit_mm":-0.2,"measurement_positions":4,"case_gear_standard_range_mm":[0.18,0.237],"gear_side_plate_standard_range_mm":[0.2,0.375]},"6N330L-GV":{"measurement_positions":4},"M200":{"axial_max_mm":0.18,"bush_nominal_mm":30,"case_gear_max_mm":0.3,"shaft_nominal_mm":30,"shaft_bush_max_mm":0.2,"bush_wear_limit_mm":0.15,"measurement_positions":4},"M220L-EN":{"axial_max_mm":0.18,"bush_nominal_mm":30,"case_gear_max_mm":0.3,"shaft_nominal_mm":30,"shaft_bush_max_mm":0.2,"bush_wear_limit_mm":0.15,"measurement_positions":4},"T240L-ET":{"axial_max_mm":0.5,"case_gear_max_mm":0.25,"shaft_nominal_mm":45,"shaft_bush_max_mm":0.15,"measurement_positions":4},"W20":{"measurement_axes":["X","Y"],"shaft_bush_max_mm":0.09,"measurement_positions":4}};
-    const basisItems=(klustypenDb&&klustypenDb.length?klustypenDb:KLUSTYPEN_FALLBACK).filter(k=>k.actief!==false);
-    const aanvullingen=[{code:"voeringen_voor",label:"Cylinder liners (BEFORE)"},{code:"voeringen_na",label:"Cylinder liners (AFTER)"},{code:"smeer_olie_pomp",label:"Lube oil pump"}];
-    const alleItems=basisItems.map(k=>({...k,label:englishJobType(k.code||k.value,k.label||k.naam)}));
+    const basisItems=(klustypenDb&&klustypenDb.length?klustypenDb:KLUSTYPEN_FALLBACK).filter(k=>k.actief!==false&&!legacyReports.has(k.code||k.value));
+    const aanvullingen=[{code:"voeringen_voor",label:"Cylinder liners (BEFORE)"},{code:"voeringen_na",label:"Cylinder liners (AFTER)"}];
+    const alleItems=basisItems.map(k=>({...k,weergavenaam:k.weergavenaam||({governor_voor:"Regulateur — VOOR",governor_na:"Regulateur — NA"})[k.code],label:englishJobType(k.code||k.value,k.label||k.naam)}));
     aanvullingen.forEach(k=>{if(!alleItems.some(v=>(v.code||v.naam)===k.code))alleItems.push(k)});
-    for(let i=alleItems.length-1;i>=0;i--)if(legacyReports.has(alleItems[i].code||alleItems[i].value))alleItems.splice(i,1);
     const items=alleItems.filter(k=>!rapportZoekterm||String(k.weergavenaam||dutchUiText(k.label||k.naam||"")).toLowerCase().includes(rapportZoekterm.trim().toLowerCase())||(k.code||"").toLowerCase().includes(rapportZoekterm.trim().toLowerCase())).sort((a,b)=>klustypeWeergavenaam(a).localeCompare(klustypeWeergavenaam(b),"nl"));
     const selected=items.find(k=>(k.code||k.naam)===rapportPreviewCode)||items[0];
     const code=selected?.code||selected?.naam||"";
