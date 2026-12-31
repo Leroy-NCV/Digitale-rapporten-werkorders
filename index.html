@@ -1506,8 +1506,8 @@ function suggestedKopTexts(koppen,matrix,phase){
   }else{
     if(sr) valves+=sr+" suction valve"+(sr===1?" was":"s were")+" renewed. ";
     if(er) valves+=er+" exhaust valve"+(er===1?" was":"s were")+" renewed. ";
-    if(sg) valves+=sg+" suction valve"+(sg===1?" was":"s were")+" grinded. ";
-    if(eg) valves+=eg+" exhaust valve"+(eg===1?" was":"s were")+" grinded.";
+    if(sg) valves+=sg+" suction valve"+(sg===1?" was":"s were")+" ground. ";
+    if(eg) valves+=eg+" exhaust valve"+(eg===1?" was":"s were")+" ground.";
     if(gsr) guides+=gsr+" suction valve guide"+(gsr===1?" was":"s were")+" renewed. ";
     if(ger) guides+=ger+" exhaust valve guide"+(ger===1?" was":"s were")+" renewed.";
     if(ssr) seats+=ssr+" suction valve seat"+(ssr===1?" was":"s were")+" renewed. ";
@@ -2809,7 +2809,7 @@ function KopMatrixTable(props){
           React.createElement("td",{style:Object.assign({},cell,{textAlign:"left",fontWeight:700})},labels[ri]),
           ...heads.map((h,hi)=>{
             const value=data&&data.matrix&&data.matrix[section]&&data.matrix[section][row]&&data.matrix[section][row][hi]!==undefined?data.matrix[section][row][hi]:"";
-            if(!editable) return React.createElement("td",{key:hi,style:cell},value);
+            if(!editable) return React.createElement("td",{key:hi,style:{...cell,...cylinderReportStatusStyle(value)}},cylinderReportChoice(value)||"—");
             if(section==="heliCoils") return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:2})},React.createElement("input",{type:"number",min:0,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,textAlign:"center",fontSize:11,padding:5}}));
             return React.createElement("td",{key:hi,style:Object.assign({},cell,{padding:1})},React.createElement(ReportSelect,{"data-no-translate":section==="rotator"?"true":undefined,value:value,onChange:e=>onCellChange(section,row,hi,e.target.value),title:value||"Select result",style:{width:"100%",minWidth:0,maxWidth:"100%",boxSizing:"border-box",border:0,background:"#fff",fontSize:9,padding:4}},kopDisplayOptions(section,phase,value).map(o=>React.createElement(EnglishOption,{key:o,value:o},o||"—"))));
           })
@@ -2854,14 +2854,15 @@ function yanmarGuideResult(kop,row){
 function yanmarReportFields(kop,model){
  const rows=restoreCylinderHeadLimits(kop,model);
  const positions=["S1","S2","E1","E2"];
- const fields={head:kop.nummer??"",model:canonicalYanmarCylinderHeadType(model)||model};
+ const fields={head:kop.nummer??"",model:canonicalYanmarCylinderHeadType(model)||model,rejectedFields:new Set()};
  const by=(group,id)=>(rows[group]||[]).find(r=>r.id===id)||{};
  const saved=kop.assembly?.[0]?.sourceMeasurements||{};
  const val=v=>v==null||v===""?"—":String(v);
  const num=(v,digits=3)=>v==null||v===""?"—":Number(v).toFixed(digits);
  const signed=v=>v==null||v===""?"—":(Number(v)>=0?"+":"")+num(v);
  const absolute=r=>r.nominal==null||r.nominal===""||r.limit==null||r.limit===""?"":Number((Number(r.nominal)+Number(r.limit)).toFixed(6));
- const result=(v,l,d)=>{const r=isRejected(v,l,d);return r===null?"—":r?"Rejected":"OK";};
+ const present=v=>v!=null&&String(v).trim()!=="";
+ const result=(v,l,d)=>{const r=isRejected(v,l,d);return r===null?(present(v)&&!present(l)?"N/A":"—"):r?"Rejected":"OK";};
  const pocket=yanmarPocketProfile(kop,model);
  const pocketPrefix=isYanmarEY18(model)?"ey18_before_":"yanmar_pocket_before_";
  const stored=k=>saved[k]?.measured??"";
@@ -2870,15 +2871,20 @@ function yanmarReportFields(kop,model){
   fields["seat_limit_"+pos]=num(seat.limit,2);
   fields["seat_"+pos]=val(seat.measured);
   fields["seat_result_"+pos]=result(seat.measured,seat.limit,seat.direction||"max");
+   if(fields["seat_result_"+pos]==="Rejected")fields.rejectedFields.add("seat_"+pos);
   for(const dim of ["Q","R"]){fields["valve_limit_"+dim+"_"+pos]=num(valve["limit"+dim],2);fields["valve_"+dim+"_"+pos]=val(valve["measured"+dim]);}
   const q=isRejected(valve.measuredQ,valve.limitQ,valve.directionQ||valve.direction),r=valveRRejected(valve);
-  fields["valve_result_"+pos]=q===true||r===true?"Rejected":q===null||r===null?"—":"OK";
+  fields["valve_result_"+pos]=q===true||r===true?"Rejected":q===null||r===null?(present(valve.measuredQ)&&present(valve.measuredR)&&(!present(valve.limitQ)||!present(valve.limitR))?"N/A":"—"):"OK";
+   if(q===true)fields.rejectedFields.add("valve_Q_"+pos);
+   if(r===true)fields.rejectedFields.add("valve_R_"+pos);
   fields["stem_nominal_"+pos]=num(stem.nominal,2);fields["stem_deviation_"+pos]=signed(stem.limit);fields["stem_min_"+pos]=num(absolute(stem));
   fields["stem_A_"+pos]=val(yanmarStemValue(stem,"A"));fields["stem_B_"+pos]=val(yanmarStemValue(stem,"B"));
-  const stemRejected=yanmarStemRejected(stem);fields["stem_result_"+pos]=stemRejected===null?"—":stemRejected?"Rejected":"OK";
+  const stemRejected=yanmarStemRejected(stem);fields["stem_result_"+pos]=stemRejected===null?(present(yanmarStemValue(stem,"A"))&&present(yanmarStemValue(stem,"B"))&&!present(absolute(stem))?"N/A":"—"):stemRejected?"Rejected":"OK";
+   for(const point of ["A","B"])if(isRejected(yanmarStemValue(stem,point),absolute(stem),"min")===true)fields.rejectedFields.add("stem_"+point+"_"+pos);
   fields["guide_limit_"+pos]=signed(guide.limit);
   for(const point of ["T","M","B"])fields["guide_"+point+"_"+pos]=val(yanmarGuideValue(kop,guide,point));
   fields["guide_result_"+pos]=yanmarGuideResult(kop,guide);
+   for(const point of ["T","M","B"])if(yanmarGuideResult(kop,guide)==="Rejected"&&isRejected(yanmarGuideValue(kop,guide,point),absolute(guide),"max")===true)fields.rejectedFields.add("guide_"+point+"_"+pos);
   const kind=pos.startsWith("S")?"inlet":"exhaust";
   const a=stored(pocketPrefix+pos+"_"+kind+"_a"),b=stored(pocketPrefix+pos+"_"+kind+"_b");
   fields["pocket_"+kind+"_a_"+pos]=val(a);fields["pocket_"+kind+"_b_"+pos]=val(b);
@@ -2926,7 +2932,10 @@ function YanmarApprovedInspection({kop,model}){
  if(!Array.isArray(pages)||pages.length!==3)return React.createElement("p",{role:"alert"},"Yanmar report template could not load. Reload the application before exporting.");
  return React.createElement("div",{className:"yanmar-approved-inspection"},...pages.map((template,index)=>{
   const source=cylinderHeadLimitsUnverified(model)?template.replace(/<image\b[^>]*>(?:\s*<\/image>)?/gi,""):template;
-  const svg=source.replace(/\{\{([a-zA-Z0-9_]+)\}\}/g,(_,key)=>escapeXML(fields[key]??"—"));
+  const svg=source.replace(/(<text\b[^>]*>)(\{\{([a-zA-Z0-9_]+)\}\})(<\/text>)/g,(match,tag,placeholder,key,end)=>{
+    const rejected=fields[key]==="Rejected"||fields.rejectedFields.has(key);
+    return (rejected?tag.replace(/fill="[^"]*"/,'fill="#a12622"').replace(/>$/,' font-weight="bold">'):tag)+escapeXML(fields[key]??"—")+end;
+   }).replace(/\{\{([a-zA-Z0-9_]+)\}\}/g,(_,key)=>escapeXML(fields[key]??"—"));
   return React.createElement("section",{key:index,className:"yanmar-measurement-page",style:{pageBreakBefore:index===0?"auto":"always",pageBreakInside:"avoid",breakInside:"avoid",margin:0,padding:0,lineHeight:0}},
    React.createElement("img",{src:"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(svg),alt:fields.model+" inspection measurements — cylinder head "+fields.head+", page "+(index+1)+" of 3",style:{display:"block",width:"100%",height:"auto",margin:0,padding:0}}));
  }));
@@ -3029,25 +3038,19 @@ function cylinderReportPdfChunks(element){
  const report=measurements.parentElement;
  const shell=()=>{const node=report.cloneNode(false);node.removeAttribute("id");return node;};
  const chunks=[],header=shell();
- for(const node of report.children){if(node===measurements)break;header.appendChild(node.cloneNode(true));}
- const firstYanmarSheet=measurements.querySelector(".yanmar-measurement-page");
- if(!firstYanmarSheet&&header.children.length)chunks.push(header);
+ let matrix=null;
+ for(const node of report.children){if(node===measurements)break;if(node.classList.contains("cylinder-head-matrix"))matrix=node;else header.appendChild(node.cloneNode(true));}
+ if(header.children.length)chunks.push(header);
+ if(matrix){const chunk=shell(),copy=matrix.cloneNode(true);copy.style.pageBreakBefore="auto";copy.style.breakBefore="auto";chunk.appendChild(copy);chunks.push(chunk);}
  for(const head of measurements.querySelectorAll(":scope > .cylinder-head-measurements-item")){
   const inspections=head.querySelectorAll(".yanmar-approved-inspection, .manufacturer-approved-inspection");
   for(const approved of inspections){
    // Each original measurement sheet is already a complete page. Render it alone,
    // without html2pdf's CSS padding algorithm or a multi-page canvas.
    for(const sheet of approved.querySelectorAll(".yanmar-measurement-page, .manufacturer-measurement-page")){
-    const firstPage=sheet===firstYanmarSheet&&chunks.length===0;
-    const chunk=firstPage?header:shell(),copy=sheet.cloneNode(true);
+    const chunk=shell(),copy=sheet.cloneNode(true);
     copy.style.pageBreakBefore="auto";copy.style.breakBefore="auto";
     chunk.setAttribute("data-pdf-fixed-page","true");
-    if(firstPage){
-      const phase=measurements.querySelector(":scope > h2");
-      if(phase)chunk.appendChild(phase.cloneNode(true));
-      const image=copy.querySelector("img");
-      if(image)Object.assign(image.style,{height:"auto",width:"auto",maxWidth:"100%",maxHeight:"205mm",margin:"0 auto"});
-    }
     const heading=head.querySelector("h3");if(heading)chunk.appendChild(heading.cloneNode(true));
     chunk.appendChild(copy);chunks.push(chunk);
    }
@@ -3065,6 +3068,7 @@ function cylinderReportPdfChunks(element){
 }
 async function createCylinderReportPdf(element,settings){
  const chunks=cylinderReportPdfChunks(element);
+ settings={...settings,margin:[4,4,10,4]};
  let pdf=null;
  for(const chunk of chunks){
   if(pdf)pdf.addPage();
@@ -3072,6 +3076,7 @@ async function createCylinderReportPdf(element,settings){
   const worker=window.html2pdf().set({...settings,enableLinks:false,...(fixedPage?{pagebreak:{mode:[]}}:{}),...(pdf?{pdf}:{})}).from(chunk).toPdf();
   pdf=await worker.get("pdf");
  }
+ if(pdf){const total=pdf.getNumberOfPages(),order=element.querySelector("[data-order-number]")?.getAttribute("data-order-number")||"—";for(let i=1;i<=total;i++){pdf.setPage(i);pdf.setFont("helvetica","normal");pdf.setFontSize(8);pdf.setTextColor(67,85,107);pdf.text("Nicoverken | Order: "+order,8,292);pdf.text("Page "+i+" / "+total,202,292,{align:"right"});}}
  return pdf;
 }
 
@@ -3084,7 +3089,7 @@ function YanmarComponentConditions({data,headIndex=0,phase="before",onCellChange
    React.createElement("thead",null,React.createElement("tr",{style:{background:"#e6eef3"}},...["Position","Valve condition","Seat condition","Guide condition"].map(h=>React.createElement("th",{key:h,style:td},h)))),
    React.createElement("tbody",null,...["S1","S2","E1","E2"].map(pos=>React.createElement("tr",{key:pos},React.createElement("td",{style:td},pos),...["valves","seats","guides"].map(section=>{
     const value=data?.matrix?.[section]?.[pos]?.[headIndex]??"";
-    return React.createElement("td",{key:section,style:td},readonly?(englishChoice(value)||"—"):React.createElement(ReportSelect,{"aria-label":pos+" "+section+" condition "+phase,value,onChange:e=>onCellChange(section,pos,headIndex,e.target.value),style:{width:"100%",minWidth:0,boxSizing:"border-box",padding:7,fontSize:12}},...kopDisplayOptions(section,phase,value).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"— Select condition —"))));
+    return React.createElement("td",{key:section,style:readonly?{...td,...cylinderReportStatusStyle(value)}:td},readonly?(cylinderReportChoice(englishChoice(value))||"—"):React.createElement(ReportSelect,{"aria-label":pos+" "+section+" condition "+phase,value,onChange:e=>onCellChange(section,pos,headIndex,e.target.value),style:{width:"100%",minWidth:0,boxSizing:"border-box",padding:7,fontSize:12}},...kopDisplayOptions(section,phase,value).map(v=>React.createElement(EnglishOption,{key:v,value:v},v||"— Select condition —"))));
    }))))
   )
  );
@@ -3165,6 +3170,72 @@ function NonYanmarInspectionPages({kop,model,phase="before"}){
  )));
 }
 
+// Report presentation only: retain all saved workshop values and decisions.
+function cylinderReportChoice(value){return String(value??"").replace(/\bGRINDED\b/gi,m=>m===m.toUpperCase()?"GROUND":"ground");}
+function cylinderReportStatusStyle(value){return /^(NOT OK|REJECTED|FAILED)\b/i.test(String(value??""))?{color:"#a12622",fontWeight:700}:{};}
+function cylinderReportParts(parts){return (Array.isArray(parts)?parts:[]).filter(part=>Number(part.qty)>0);}
+function cylinderPressureKey(k){return "pressureTestResult:"+String(k.id??k.nummer);}
+function cylinderPressureResult(p,k){return p.actions?.[cylinderPressureKey(k)]||"Not recorded";}
+function cylinderPressureActivity(k,phase){
+ const row=kopResultByLabel(phase==="before"?k.disassembly:k.assembly,"Pressure tested");
+ return row?.result?englishChoice(row.result):"Not recorded";
+}
+function cylinderReportSummary(koppen,p,model,phase,sharedYanmar){
+ const groups=[
+  ["Inlet valve seats","seat","seats",["S1","S2"]],
+  ["Exhaust valve seats","seat","seats",["E1","E2"]],
+  ["Valves (Q/R)","valve","valves",["S1","S2","E1","E2"]],
+  ["Valve stems (A/B)","stem","valves",["S1","S2","E1","E2"]],
+  ["Valve guides (T/M/B)","guide","guides",["S1","S2","E1","E2"]],
+  ["Exhaust seat pockets","pocket","seatPocket",["E1","E2"]]
+ ];
+ const fields=phase==="before"&&sharedYanmar?koppen.map(k=>yanmarReportFields(k,model)):null,issues=[];
+ const measurements=fields?groups.map(([label,field,section,positions])=>{
+  const result={label,ok:0,rejected:0,missing:0,na:0};
+  koppen.forEach((head,i)=>positions.forEach(pos=>{
+   const measurement=fields[i][field+"_result_"+pos];
+   if(measurement==="Rejected"){
+    result.rejected++;
+    const matrix=p.matrix?.[section]?.[pos]?.[i]??"";
+    if(!/^NOT OK\b/i.test(matrix))issues.push("No. "+head.nummer+" · "+label+" "+pos+" (matrix: "+(cylinderReportChoice(matrix)||"not recorded")+")");
+   }else if(measurement==="OK")result.ok++;
+   else if(measurement==="N/A")result.na++;
+   else result.missing++;
+  }));
+  return result;
+ }):[];
+ const matrixRows=["valves","guides","seats","seatPocket","rotator","cwChamber"].flatMap(section=>Object.values(p.matrix?.[section]||{}));
+ const matrixValues=matrixRows.flatMap(row=>koppen.map((_,i)=>row?.[i]??""));
+ const springsRejected=phase==="before"?koppen.filter(k=>valveCondition(kopResultByLabel(k.valveChecks,"Valve springs")?.result)==="NOT OK").length:0;
+ return {measurements,issues,matrixRejected:matrixValues.filter(v=>/^NOT OK\b/i.test(v)).length,matrixBlank:matrixValues.filter(v=>!v).length,springsRejected};
+}
+function CylinderMatrixReview({koppen,p,model}){const issues=cylinderReportSummary(koppen,p,model,"before",true).issues;return issues.length?React.createElement("div",{style:{color:"#a12622",fontSize:12,marginBottom:10}},React.createElement("strong",null,"Controleer afwijkingen tussen metingen en matrix: "),issues.join("; ")):null;}
+function CylinderReportOverview({koppen,p,model,phase,sharedYanmar}){
+ const summary=cylinderReportSummary(koppen,p,model,phase,sharedYanmar);
+ const cell={border:"1px solid #b5c3cf",padding:"1.2mm 1.6mm",fontSize:9,textAlign:"left"};
+ const header={...cell,background:"#e6eef3",fontWeight:700};
+ const table=(labels,rows)=>React.createElement("table",{style:{width:"100%",borderCollapse:"collapse"}},React.createElement("thead",null,React.createElement("tr",null,...labels.map(label=>React.createElement("th",{key:label,style:header},label)))),React.createElement("tbody",null,...rows.map((row,i)=>React.createElement("tr",{key:i},...row.map((v,j)=>React.createElement("td",{key:j,style:{...cell,...cylinderReportStatusStyle(v)}},v))))));
+ return React.createElement("section",{style:{marginTop:"7mm"}},
+  React.createElement("h2",{style:{fontSize:13,color:"#233c53",margin:"0 0 2mm"}},phase==="before"?"Inspection summary":"Overhaul summary"),
+  React.createElement("p",{style:{fontSize:10,lineHeight:1.5,margin:"0 0 3mm"}},koppen.length+" cylinder head(s). Condition matrix: "+summary.matrixRejected+" NOT OK entries; "+summary.matrixBlank+" not recorded. "+(phase==="before"?"Valve springs: "+summary.springsRejected+" head(s) marked NOT OK.":"")),
+  summary.measurements.length>0&&React.createElement("div",{style:{marginBottom:"3mm",breakInside:"avoid",pageBreakInside:"avoid"}},
+   React.createElement("div",{style:{fontSize:10,fontWeight:700,marginBottom:"1mm"}},"Numerical assessment by component / position"),
+   table(["Measurement","OK","Rejected","Incomplete / missing","N/A"],summary.measurements.map(row=>[row.label,row.ok,row.rejected?React.createElement("strong",{style:{color:"#a12622"}},row.rejected):0,row.missing,row.na])),
+   React.createElement("p",{style:{fontSize:8.5,lineHeight:1.4}},"Results use the same assessments as the detailed measurement pages. N/A means no automatic assessment; a missing or incomplete reading is not a pass. Inlet pocket readings have no automatic assessment.")
+  ),
+  summary.issues.length>0&&React.createElement("div",{style:{margin:"2mm 0 3mm",fontSize:9,lineHeight:1.4,color:"#a12622"}},
+   React.createElement("strong",null,"Review required: "+summary.issues.length+" rejected measurement(s) not marked NOT OK in the condition matrix."),
+   React.createElement("div",null,summary.issues.join("; ")),
+   React.createElement("div",null,"The matrix is a separate workshop assessment, retained as entered. Confirm any differing decisions before approval.")
+  ),
+  React.createElement("div",{style:{breakInside:"avoid",pageBreakInside:"avoid"}},
+   React.createElement("h3",{style:{fontSize:10,margin:"3mm 0 1mm"}},"Pressure test — per cylinder head"),
+   table(["Head","Test performed (checklist)","Test result"],koppen.map(k=>[k.nummer,cylinderPressureActivity(k,phase),cylinderPressureResult(p,k)])),
+   React.createElement("p",{style:{fontSize:8.5}},"A recorded test activity does not establish that the pressure test passed.")
+  )
+ );
+}
+
 function CustomerCylinderHeadReport(props){
   const werkorder=props.werkorder,koppen=props.koppen,data=props.data;
   const phase=data&&data.activePhase==="after"?"after":"before";
@@ -3173,13 +3244,14 @@ function CustomerCylinderHeadReport(props){
   const isNonYanmar=reportBase(werkorder.klustype)==="cilinderkop_overhaul_niet_yanmar"||nonYanmarSourceKey(werkorder.motortype)==="MAK M25";
   const sharedYanmar=!isNonYanmar&&isYanmarCylinderHead(werkorder.motortype);
   const uniformNonYanmar=isNonYanmar&&!!nonYanmarSourceKey(werkorder.motortype);
-  const actions=[["Dye Check Combustion surface","dyeCheck"],["Pressure test cylinder head","pressureTest"],["Painted cylinder head","painted"],["Safety valves tested","safetyValves"],["Placed new seal lips","sealLips"]];
+  const reportParts=cylinderReportParts(p.parts);
+   const actions=[["Dye Check Combustion surface","dyeCheck"],["Pressure test cylinder head","pressureTest"],["Painted cylinder head","painted"],["Safety valves tested","safetyValves"],["Placed new seal lips","sealLips"]];
   const sections=[["landing","Landing"],["findings","Findings"],["penetrant","Penetrant test"],["landingSurfaces","Landing surfaces"],["valves","Suction- and exhaust valves"],["seats","Suction- and exhaust valve seats"],["cwConnection","Cylinder head CW connection (flange)"],["guides","Suction- and exhaust valve guides"]];
-  return React.createElement("div",{id:"cilinderkop-klantrapport",lang:"en",translate:"no","data-report-language":"en",style:{width:"190mm",boxSizing:"border-box",background:"#fff",color:"#10182f",fontFamily:"Arial, sans-serif",padding:"7mm"}},
+  return React.createElement("div",{id:"cilinderkop-klantrapport","data-order-number":werkorder.werkopdracht?.order_nummer||"",lang:"en",translate:"no","data-report-language":"en",style:{width:"190mm",boxSizing:"border-box",background:"#fff",color:"#10182f",fontFamily:"Arial, sans-serif",padding:"7mm"}},
     React.createElement("img",{src:NICOVERKEN_HEADER_IMAGE,style:{display:"block",width:"100%",height:"auto",marginBottom:"3mm"}}),
     woodenCrateAnswer(werkorder),
     werkorder.status!=="goedgekeurd"&&React.createElement("div",{style:{border:"1px solid #bd3b32",color:"#9d2f28",padding:"1.5mm 2mm",fontSize:8,fontWeight:700,textAlign:"center",marginBottom:"2mm"}},"DRAFT - NOT APPROVED"),
-    React.createElement("h1",{style:{textAlign:"center",fontSize:17,margin:"0 0 3mm"}},"Cylinderhead Report"),
+    React.createElement("h1",{style:{textAlign:"center",fontSize:17,margin:"0 0 3mm"}},"Cylinder Head Inspection Report — "+phase.toUpperCase()),
     cylinderHeadLimitsUnverified(werkorder.motortype)&&React.createElement("p",{style:{fontSize:10}},"Measurements recorded for reference. Manufacturer service limits for this engine variant are awaiting verification."),
     isNonYanmar&&React.createElement("div",{style:{fontSize:10,marginBottom:10}},"Engine-specific measurements and limits are included below; see manufacturer/source report for applicability."),
     React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",marginBottom:"3mm"}},React.createElement("tbody",null,
@@ -3188,7 +3260,8 @@ function CustomerCylinderHeadReport(props){
       React.createElement("tr",null,React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"Technician"),React.createElement("td",{style:cell},werkorderMonteursTekst(werkorder)||""),React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},"Subject"),React.createElement("td",{style:cell},"Cylinder head Assy, "+String(koppen.length).padStart(2,"0")+" pc."))
     )),
     koppen.some(k=>headMarking(k,phase))&&React.createElement("div",{style:{fontSize:10,marginBottom:"3mm",overflowWrap:"anywhere"}},"Cylinder head markings: ",koppen.filter(k=>headMarking(k,phase)).map(k=>"No. "+k.nummer+" — "+headMarking(k,phase)).join(" · ")),
-    isNonYanmar&&React.createElement(KopMatrixTable,{data:p,heads:koppen,phase:phase,editable:false}),
+    React.createElement(CylinderReportOverview,{koppen,p,model:werkorder.motortype,phase,sharedYanmar}),
+    React.createElement("section",{className:"cylinder-head-matrix",style:{pageBreakBefore:"always",breakBefore:"page"}},React.createElement("h2",{style:{fontSize:13,color:"#233c53"}},"Overall condition matrix — "+phase.toUpperCase()),React.createElement("p",{style:{fontSize:9}},"Workshop condition and actions. Numerical measurement assessments are recorded separately."),React.createElement(KopMatrixTable,{data:p,heads:koppen,phase,editable:false})),
     React.createElement("div",{className:"cylinder-head-measurements",style:{pageBreakBefore:"always",marginTop:"4mm"}},
       React.createElement("h2",{style:{fontSize:12}},phase==="before"?"BEFORE — Workshop Inspection & Measurements":"AFTER — Assembly, Testing & Inspection Measurements"),
       ...koppen.map((k,headIndex)=>React.createElement("div",{key:k.nummer,className:"cylinder-head-measurements-item",style:{marginBottom:"6mm",pageBreakBefore:"always",breakBefore:"page"}},
@@ -3203,7 +3276,7 @@ function CustomerCylinderHeadReport(props){
           React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:8}},React.createElement("tbody",null,
             ...(Array.isArray(rows)?rows:[]).filter(isVisibleCylinderHeadChecklistRow).map((row,i)=>React.createElement("tr",{key:i},
               React.createElement("td",{style:cell},headCheckLabel(row)),
-              React.createElement("td",{style:cell},(isValveCondition(row)?valveCondition(row.result):englishChoice(row.result))||((row.measuredQ!==undefined||row.measuredR!==undefined)?"Q: "+(row.measuredQ||"—")+", R: "+(row.measuredR||"—"):(row.measured??"—"))),
+              React.createElement("td",{style:{...cell,...cylinderReportStatusStyle(isValveCondition(row)?valveCondition(row.result):englishChoice(row.result))}},cylinderReportChoice(isValveCondition(row)?valveCondition(row.result):englishChoice(row.result))||((row.measuredQ!==undefined||row.measuredR!==undefined)?"Q: "+(row.measuredQ||"—")+", R: "+(row.measuredR||"—"):(row.measured??"—"))),
               React.createElement("td",{style:cell},row.remarks||((row.limitQ!==undefined||row.limitR!==undefined)?"Limits Q / R max: "+(row.limitQ??"")+" / "+(row.limitR??""):row.limit!==undefined?"Limit: "+row.limit+(title==="Seat ring measurements"&&row.nominal!==""&&row.nominal!=null?" | STD: "+Number(row.nominal).toFixed(2)+" mm"+(row.measurementLabel?" | "+row.measurementLabel:""):"")+((title==="Valve guides"||title==="Valve stems")&&cylinderReportReference(row)?" | "+cylinderReportReference(row):""):""))
             ))
           ))
@@ -3212,44 +3285,44 @@ function CustomerCylinderHeadReport(props){
         isNonYanmar&&!uniformNonYanmar&&React.createElement(NonYanmarDetailedMeasurements,{kop:k,model:werkorder.motortype,phase,readonly:true}),
 
         phase==="after"&&React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:8}},React.createElement("tbody",null,
-          ...(k.onderdelen||[]).map((part,i)=>React.createElement("tr",{key:i},...[englishLabel(part.name),part.qty,englishChoice(part.afterStatus),part.remark].map((v,j)=>React.createElement("td",{key:j,style:cell},v??""))))
+          ...cylinderReportParts(k.onderdelen).map((part,i)=>React.createElement("tr",{key:i},...[englishLabel(part.name),part.qty,englishChoice(part.afterStatus),part.remark].map((v,j)=>React.createElement("td",{key:j,style:cell},v??""))))
         ))
       ))
     ),
     React.createElement("div",{style:{pageBreakBefore:"always",paddingTop:"2mm"}},
       React.createElement("img",{src:NICOVERKEN_HEADER_IMAGE,style:{display:"block",width:"100%",height:"auto",marginBottom:"3mm"}}),
       React.createElement("h2",{style:{fontSize:12,margin:"0 0 2mm"}},"Inspection / overhaul summary"),
-      React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",marginBottom:"4mm"}},React.createElement("thead",null,React.createElement("tr",null,React.createElement("th",{style:Object.assign({},cell,{textAlign:"left"})},"Activity"),...koppen.map(k=>React.createElement("th",{key:k.nummer,style:Object.assign({},cell,{textAlign:"center"})},k.nummer)))),React.createElement("tbody",null,...actions.map(item=>React.createElement("tr",{key:item[1]},React.createElement("td",{style:Object.assign({},cell,{fontWeight:700})},item[0]),...koppen.map((k,i)=>React.createElement("td",{key:i,style:Object.assign({},cell,{textAlign:"center"})},p.actions&&p.actions[item[1]]||"")))))),
-      ...(phase==="before"?Object.entries(p.photos||{}):[]).flatMap(([section,photos])=>!Array.isArray(photos)||!photos.length?[]:[React.createElement("div",{key:"photos-"+section,style:{pageBreakInside:"avoid",margin:"4mm 0"}},
+      React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",marginBottom:"4mm"}},React.createElement("thead",null,React.createElement("tr",null,React.createElement("th",{style:Object.assign({},cell,{textAlign:"left"})},"Activity"),React.createElement("th",{style:{...cell,textAlign:"center"}},"Overall recorded activity"))),React.createElement("tbody",null,...actions.map(item=>React.createElement("tr",{key:item[1]},React.createElement("td",{style:{...cell,fontWeight:700}},item[0]),React.createElement("td",{style:{...cell,textAlign:"center",...cylinderReportStatusStyle(p.actions?.[item[1]])}},p.actions?.[item[1]]||"Not recorded"))))),
+      ...(phase==="before"?Object.entries(p.photos||{}):[]).flatMap(([section,photos])=>!Array.isArray(photos)||!photos.length?[]:[React.createElement("div",{key:"photos-"+section,style:{margin:"4mm 0"}},
         React.createElement("h3",{style:{fontSize:10,margin:"2mm 0"}},(sections.find(x=>x[0]===section)||[section,section])[1]+" — Photos"),
-        React.createElement("div",{style:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"3mm"}},
-          ...photos.map((photo,i)=>React.createElement("div",{key:i,style:{pageBreakInside:"avoid"}},
-            React.createElement("div",{style:{fontSize:8,fontWeight:700}},"Cylinder head No. "+(photo.headNo||"")+" — "+(photo.caption||"")),
+        React.createElement("div",null,...Array.from({length:Math.ceil(photos.length/2)},(_,i)=>React.createElement("div",{key:i,className:"cylinder-report-photo",style:{display:"flex",gap:"3mm",marginBottom:"3mm",pageBreakInside:"avoid",breakInside:"avoid"}},
+          ...photos.slice(i*2,i*2+2).map((photo,j)=>React.createElement("div",{key:j,style:{width:"calc((100% - 3mm) / 2)",minWidth:0}},
+            React.createElement("div",{style:{fontSize:10,fontWeight:700,lineHeight:1.3,marginBottom:"1mm",overflowWrap:"anywhere"}},"Cylinder head No. "+(photo.headNo||"")+" — "+(photo.caption||"")),
             React.createElement("img",{src:photo.src,style:{display:"block",maxWidth:"100%",width:"100%",height:"auto",maxHeight:"72mm",objectFit:"contain"}})
           ))
-        )
+        )))
       )]),
-      ...sections.map(item=>p.sections&&p.sections[item[0]]?React.createElement("div",{key:item[0],style:{pageBreakInside:"avoid",marginBottom:"3mm"}},React.createElement("div",{style:{fontWeight:700,fontSize:9.2,marginBottom:"1mm"}},item[1]+":"),React.createElement("div",{style:{fontSize:9,lineHeight:1.45,whiteSpace:"pre-wrap"}},p.sections[item[0]])):null),
-      Array.isArray(p.parts)&&p.parts.length>0&&React.createElement("div",{style:{pageBreakInside:"avoid",marginTop:"4mm"}},
-        React.createElement("div",{style:{fontWeight:700,fontSize:9.2,marginBottom:"1mm"}},"Parts renewed / proposed:"),
+      ...sections.map(item=>p.sections&&p.sections[item[0]]?React.createElement("div",{key:item[0],style:{pageBreakInside:"avoid",marginBottom:"3mm"}},React.createElement("div",{style:{fontWeight:700,fontSize:9.2,marginBottom:"1mm"}},item[1]+":"),React.createElement("div",{style:{fontSize:9,lineHeight:1.45,whiteSpace:"pre-wrap"}},cylinderReportChoice(p.sections[item[0]]))):null),
+      reportParts.length>0&&React.createElement("div",{style:{marginTop:"4mm"}},
+        React.createElement("div",{style:{fontWeight:700,fontSize:9.2,marginBottom:"1mm"}},phase==="before"?"Proposed spare parts:":"Parts renewed:"),
         React.createElement("table",{style:{width:"100%",borderCollapse:"collapse",fontSize:7.8}},
           React.createElement("thead",null,React.createElement("tr",null,
             ...["Head","Category","Pos.","Action","Qty","Part no.","Description"].map(h=>React.createElement("th",{key:h,style:Object.assign({},cell,{fontWeight:700,textAlign:"left",background:"#eef1f3"})},h))
           )),
-          React.createElement("tbody",null,...p.parts.map((part,i)=>React.createElement("tr",{key:part.id||i},
+          React.createElement("tbody",null,...reportParts.map((part,i)=>React.createElement("tr",{key:part.id||i,style:{breakInside:"avoid",pageBreakInside:"avoid"}},
             React.createElement("td",{style:cell},part.headNo||""),
             React.createElement("td",{style:cell},part.category||""),
             React.createElement("td",{style:cell},part.position||""),
-            React.createElement("td",{style:cell},part.action||""),
+            React.createElement("td",{style:cell},cylinderReportChoice(part.action)),
             React.createElement("td",{style:Object.assign({},cell,{textAlign:"center"})},part.qty||""),
-            React.createElement("td",{style:cell},part.partNo||""),
+            React.createElement("td",{style:cell},part.partNo||"To be confirmed"),
             React.createElement("td",{style:cell},part.description||"")
           )))
         )
       ),
       p.partsText&&React.createElement("div",{style:{pageBreakInside:"avoid",marginTop:"3mm"}},React.createElement("div",{style:{fontWeight:700,fontSize:9.2,marginBottom:"1mm"}},"Additional parts note:"),React.createElement("div",{style:{fontSize:8.8,lineHeight:1.45,whiteSpace:"pre-wrap",border:"1px solid #c8cbc3",padding:"2mm"}},p.partsText)),
-      !isNonYanmar&&React.createElement("div",{style:{marginTop:"4mm",breakInside:"avoid",pageBreakInside:"avoid"}},React.createElement(KopMatrixTable,{data:p,heads:koppen,phase:phase,editable:false})),
-      React.createElement("div",{style:{borderTop:"2px solid #1664a8",paddingTop:"2mm",marginTop:"6mm",display:"flex",justifyContent:"space-between",fontSize:7.5,color:"#304564"}},React.createElement("span",null,"Nicoverken Engine Repair | Cylinderhead Report"),React.createElement("span",null,"Date: ",werkorder.werkopdracht&&werkorder.werkopdracht.datum||""," | Order no.: ",werkorder.werkopdracht&&werkorder.werkopdracht.order_nummer||""))
+      
+      React.createElement("div",{style:{borderTop:"2px solid #1664a8",paddingTop:"2mm",marginTop:"6mm",display:"flex",justifyContent:"space-between",fontSize:7.5,color:"#304564"}},React.createElement("span",null,"Nicoverken Engine Repair | Cylinder Head Inspection Report"),React.createElement("span",null,"Date: ",werkorder.werkopdracht&&werkorder.werkopdracht.datum||""," | Order no.: ",werkorder.werkopdracht&&werkorder.werkopdracht.order_nummer||""))
     )
   );
 }
@@ -3296,12 +3369,13 @@ function CylinderCustomerEditor(props){
     ),
     React.createElement("div",{style:{background:"#fff",border:"1px solid "+palette.line,borderRadius:8,padding:18,marginBottom:14,overflowX:"auto"}},
       React.createElement("h3",{style:{marginTop:0}},"Customer matrix"),
+      phase==="before"&&isYanmarCylinderHead(werkorder.motortype)&&React.createElement(CylinderMatrixReview,{koppen,p,model:werkorder.motortype}),
       React.createElement("div",{style:{minWidth:650}},
         React.createElement(KopMatrixTable,{data:p,heads:koppen,phase,onCellChange:updateKopCustomerCell,editable:true})
       )
     ),
     React.createElement("div",{style:{background:"#fff",border:"1px solid "+palette.line,borderRadius:8,padding:18,marginBottom:14}},
-      React.createElement("h3",{style:{marginTop:0}},"Actions"),
+      React.createElement("h3",{style:{marginTop:0}},"Actions per report"),
       React.createElement("div",{style:{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:10}},
         ...actionDefs.map(([key,label])=>
           React.createElement(Field,{key,label},
@@ -3313,7 +3387,10 @@ function CylinderCustomerEditor(props){
       )
     ),
     React.createElement("div",{style:{background:"#fff",border:"1px solid "+palette.line,borderRadius:8,padding:18,marginBottom:14}},
-      React.createElement("h3",{style:{marginTop:0}},"Customer report text"),
+      React.createElement("h3",{style:{marginTop:0}},"Druktestresultaat per cilinderkop"),
+      React.createElement("p",{style:{fontSize:12,color:"#666"}},"Registreer het resultaat apart van de werkplaatschecklist. Een uitgevoerde druktest betekent niet automatisch dat de kop is goedgekeurd."),
+      ...koppen.map(k=>React.createElement(Field,{key:cylinderPressureKey(k),label:"Cilinderkop nr. "+k.nummer+" · Checklist: "+cylinderPressureActivity(k,phase)},React.createElement(ReportSelect,{value:p.actions?.[cylinderPressureKey(k)]||"",onChange:e=>updateKopCustomerAction(cylinderPressureKey(k),e.target.value),style:inputStyle},...[["","Niet vastgelegd"],["Passed","Geslaagd"],["Failed","Afgekeurd"],["Not tested","Niet getest"],["N/A","N.v.t."]].map(([v,label])=>React.createElement("option",{key:v,value:v},label))))),
+      React.createElement("h3",{style:{marginTop:18}},"Customer report text"),
       ...KOP_CUSTOMER_SECTION_KEYS.map(key=>
         React.createElement("div",{key,style:{marginBottom:12}},
           React.createElement(Field,{label:secLabels[key]},
@@ -3335,6 +3412,7 @@ function CylinderCustomerEditor(props){
         )
       ),
       React.createElement("div",{style:{fontSize:12,color:"#666",marginBottom:10}},"Suggest from matrix adds missing rows only. Existing part numbers, quantities and remarks are preserved."),
+      cylinderReportParts(parts).some(part=>!String(part.partNo||"").trim())&&React.createElement("div",{style:{color:"#a12622",fontSize:12,marginBottom:10}},"Controleer ontbrekende artikelnummers vóór goedkeuring."),
       phase==="before"&&React.createElement(CylinderInspectionPartSuggestions,{parts,model:cylinderHeadPartsType(werkorder.motortype,kopKlantData.partsCatalogueModel).chosen||werkorder.motortype}),
       React.createElement(CylinderHeadPartsCatalogue,{key:phase,model:werkorder.motortype,selectedModel:kopKlantData.partsCatalogueModel,
        selectedVariant:kopKlantData.partsCatalogueVariant,onVariantSelect:partsCatalogueVariant=>updateKopCustomer({...kopKlantData,partsCatalogueVariant}),
