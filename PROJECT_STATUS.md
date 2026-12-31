@@ -71,3 +71,6 @@ In een open VOOR-rapport op een lege drijfstang zijn via de app beide metingen b
 
 ## 31 december 2026 – Selectie drijfstang bij Vernieuwen
 Bij opnieuw laden van dezelfde werkorder herstelt de app de selectie op rapport-ID. Bij een andere order of ontbrekend rapport kiest de app de eerste drijfstang. Syntaxis en selectie bij gelijke en gewijzigde volgorde, ontbrekend rapport en andere order getest. Publicatie geslaagd. Live in VOOR bleef Rod 6 na Vernieuwen geselecteerd. Geen meetgegevens aangepast. Afdrukcontrole blijft open.
+
+## 31 december 2026 – Selectie behouden bij Vernieuwen
+Cilinderkoppen, zuigers en drijfstangen gebruiken dezelfde selectie op rapport-ID. Bij ontbrekend onderdeel of andere order start de selectie bij het eerste onderdeel. Bij vernieuwen blijven ook de kopfase en de rapportweergave behouden zolang de archiefstatus gelijk blijft. Syntaxis en selectie bij gewijzigde volgorde, ontbrekend onderdeel en orderwissel getest. Publicatie geslaagd. Live gecontroleerd dat zuiger 6 en cilinderkop 5 met AFTER geselecteerd blijven. Geen meetwaarden aangepast. Andere rapportweergaven niet afzonderlijk live getest. Afdrukcontrole drijfstangen blijft open.
